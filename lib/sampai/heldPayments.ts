@@ -1,0 +1,52 @@
+import { Horizon } from "@stellar/stellar-sdk";
+import { readOrNull, SampaiError } from "./errors";
+import { USDC } from "./network";
+
+export type HeldPayment = {
+  id: string;
+  amount: string;
+  sender: string;
+  recipient: string;
+  /** Unix time in milliseconds after which the sender may take the money back. */
+  reclaimableAt: number;
+};
+
+type BalanceRecord = Pick<
+  Horizon.ServerApi.ClaimableBalanceRecord,
+  "id" | "asset" | "amount" | "sponsor" | "claimants"
+>;
+
+/** Returns null for claimable balances that were not made by `buildSend`. */
+export function parseHeldPayment(record: BalanceRecord): HeldPayment | null {
+  if (record.asset !== USDC.toString() || record.claimants.length !== 2) return null;
+  const recipient = record.claimants.find((claimant) => claimant.predicate.unconditional);
+  const sender = record.claimants.find((claimant) => claimant.destination === record.sponsor);
+  const reclaimAt = (sender?.predicate.not as { abs_before_epoch?: string } | undefined)?.abs_before_epoch;
+  if (!recipient || !sender || !reclaimAt) return null;
+  return {
+    id: record.id,
+    amount: record.amount,
+    sender: sender.destination,
+    recipient: recipient.destination,
+    reclaimableAt: Number(reclaimAt) * 1000,
+  };
+}
+
+export async function getHeldPayment(server: Horizon.Server, balanceId: string): Promise<HeldPayment> {
+  if (!/^0{8}[0-9a-f]{64}$/.test(balanceId)) {
+    throw new SampaiError("BAD_LINK", "This claim link is not valid.");
+  }
+  const record = await readOrNull(() => server.claimableBalances().claimableBalance(balanceId).call());
+  if (!record) throw new SampaiError("GONE", "Already claimed or returned");
+  const payment = parseHeldPayment(record);
+  if (!payment) throw new SampaiError("BAD_LINK", "This payment was not made with Sampai.");
+  return payment;
+}
+
+/** The sender's payments that nobody has claimed yet, newest first (up to 200). */
+export async function listHeldPayments(server: Horizon.Server, sender: string): Promise<HeldPayment[]> {
+  const page = await readOrNull(() =>
+    server.claimableBalances().sponsor(sender).order("desc").limit(200).call(),
+  );
+  return (page?.records ?? []).map(parseHeldPayment).filter((payment) => payment !== null);
+}

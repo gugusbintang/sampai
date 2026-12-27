@@ -1,0 +1,99 @@
+import { expect, test, type Page } from "@playwright/test";
+import { Account, Keypair, MuxedAccount, Operation, StrKey, TransactionBuilder } from "@stellar/stellar-sdk";
+import { fundWithFriendbot, horizon, loadSource, NETWORK_PASSPHRASE } from "../../lib/sampai";
+import { balances, signAndSubmit } from "../../scripts/flows";
+
+async function openAsDemoSender(page: Page) {
+  await page.goto("/");
+  await expect(page.getByText("Testnet demo, not real money")).toBeVisible();
+  await page.getByRole("button", { name: "Create a demo sender" }).click();
+  await expect(page.getByTestId("balance")).toHaveText("25 USDC");
+}
+
+async function sendHeld(page: Page, amount: string) {
+  await page.getByRole("button", { name: "Use a new, empty demo recipient" }).click();
+  const recipient = await page.getByLabel("Recipient address").inputValue();
+  await page.getByLabel("Amount in USDC").fill(amount);
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(page.getByRole("heading", { name: "Held until they claim" })).toBeVisible();
+  await page.getByRole("button", { name: "Sign and send" }).click();
+  await expect(page.getByTestId("sent")).toBeVisible();
+  return { recipient, link: await page.getByLabel("Claim link").inputValue() };
+}
+
+test("O1 + O2: send to an empty account, claim it, then pay the same account directly", async ({ page }) => {
+  await openAsDemoSender(page);
+  const { recipient, link } = await sendHeld(page, "5");
+
+  await page.goto(link);
+  await expect(page.getByText("You don't need XLM to claim.")).toBeVisible();
+  await page.getByRole("button", { name: "Use demo recipient" }).click();
+  await page.getByRole("button", { name: "Claim 5 USDC" }).click();
+  await expect(page.getByTestId("claimed").getByTestId("balance")).toHaveText("5 USDC");
+  expect(await balances(recipient)).toMatchObject({ usdc: "5.0000000", xlm: "0.0000000" });
+
+  await page.goto(link);
+  await expect(page.getByText("Already claimed or returned")).toBeVisible();
+
+  await page.goto("/");
+  await page.getByLabel("Recipient address").fill(recipient);
+  await page.getByLabel("Amount in USDC").fill("1");
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(page.getByRole("heading", { name: "Arrives now" })).toBeVisible();
+  await page.getByRole("button", { name: "Sign and send" }).click();
+  await expect(page.getByRole("heading", { name: "Payment arrived" })).toBeVisible();
+  expect((await balances(recipient)).usdc).toBe("6.0000000");
+});
+
+test("O3: the sender takes an unclaimed payment back, but not too early", async ({ page }) => {
+  await openAsDemoSender(page);
+  await sendHeld(page, "4");
+  await page.getByRole("link", { name: "Sent payments" }).click();
+  const takeBack = page.getByTestId("held-payment").getByRole("button", { name: "Take it back" });
+  await expect(takeBack).toBeDisabled();
+  await expect(page.getByText(/Available from/)).toBeVisible();
+  await expect(page.getByTestId("balance")).toHaveText("21 USDC");
+
+  await expect(takeBack).toBeEnabled();
+  await page.waitForTimeout(8000); // The ledger clock may run a few seconds behind this computer.
+  await takeBack.click();
+  await expect(page.getByText("4 USDC is back in your wallet.")).toBeVisible();
+  await expect(page.getByTestId("balance")).toHaveText("25 USDC");
+  await expect(page.getByText("No payments are waiting right now.")).toBeVisible();
+});
+
+test("T4 + W.2: unsupported addresses are refused before signing, and a wrong wallet cannot claim", async ({ page }) => {
+  const exchange = Keypair.random();
+  await fundWithFriendbot(horizon, exchange.publicKey());
+  const requireMemo = new TransactionBuilder(await loadSource(horizon, exchange.publicKey()), {
+    fee: "10000",
+    networkPassphrase: NETWORK_PASSPHRASE,
+  })
+    .addOperation(Operation.manageData({ name: "config.memo_required", value: "1" }))
+    .setTimeout(60)
+    .build();
+  await signAndSubmit(requireMemo, exchange);
+
+  await openAsDemoSender(page);
+  const cases: [string, RegExp][] = [
+    [StrKey.encodeContract(Buffer.alloc(32)), /Contract addresses/],
+    [new MuxedAccount(new Account(exchange.publicKey(), "0"), "1").accountId(), /Muxed addresses/],
+    [exchange.publicKey(), /requires a memo/],
+    ["hello", /not a valid Stellar address/],
+  ];
+  for (const [address, reason] of cases) {
+    await page.getByLabel("Recipient address").fill(address);
+    await page.getByRole("button", { name: "Continue" }).click();
+    await expect(page.getByText(reason)).toBeVisible();
+    await expect(page.getByRole("button", { name: "Sign and send" })).toHaveCount(0);
+  }
+
+  const { link } = await sendHeld(page, "1");
+  await page.evaluate((secret) => {
+    localStorage.setItem("sampai.demo.recipients", JSON.stringify([secret]));
+  }, Keypair.random().secret());
+  await page.goto(link);
+  await page.getByRole("button", { name: "Use demo recipient" }).click();
+  await expect(page.getByText("This payment is for a different address")).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Claim/ })).toHaveCount(0);
+});
