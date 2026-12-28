@@ -45,7 +45,7 @@ test("S.3: one IP cannot reserve every channel, and finishing a request frees it
   desk.close("1");
   expect(desk.open("ip", "6", 100, 0)).toBe("A");
 
-  // A second IP can still take the rest.
+  // The known limit in the README: a second IP can take the rest.
   for (const id of ["a", "b", "c", "d", "e"]) desk.open("second", id, 100, 0);
   expect(() => desk.open("third", "x", 100, 0)).toThrow(/Many people/);
 });

@@ -170,7 +170,41 @@ Testnet's free faucet (Friendbot) is sometimes busy. If a test fails with "fauce
 
 If Varial does not work for you, use the demo wallets.
 
+## Limits
+
+- **Sending on without XLM works only to addresses that can already receive USDC.** It also depends on our sponsor. Without it, the recipient needs XLM for the fee.
+- **Recipients can send on only from their claim link.** The home page has no way back to that form, so they should keep the link. If they lose it, the USDC is still in their own account, but they need XLM or another app to move it.
+- The recipient can still claim after 7 days, until the sender takes the money back. Whoever is first gets it.
+- Only USDC on testnet, issued by Circle. Demo senders buy it with test XLM on Stellar's testnet exchange.
+- Demo keys are stored in your browser. If you clear its data, unclaimed demo payments can only be taken back, and only if the sender key is still there.
+- **Two IP addresses can block everyone else for about two minutes.** Together they can reserve all ten helper accounts without signing anything. No money is at risk, but this must be fixed before a public launch.
+- Limits are kept in memory, so run one server process. Put a trusted proxy in front of a public server, because the IP limit depends on `x-forwarded-for`.
+- `npm audit` reports issues in packages used by Stellar's own SDKs (`axios` and `semver`). They have to be fixed there.
+
 Ideas for later are in [BACKLOG.md](BACKLOG.md).
+
+## Similar projects
+
+[Lumenia](https://github.com/getlumenia/lumenia) is the closest, and it is further along than Sampai. If your recipient has no wallet at all, use Lumenia.
+
+| | Lumenia | Sampai |
+| --- | --- | --- |
+| Stage | Limited pilot on mainnet | Pilot on testnet |
+| Recipient | Has no wallet. A new account is created for them | Already has a `G...` address and holds the key |
+| Where the money waits | A smart contract, for payments by link | Stellar's built-in claimable balance, no smart contract |
+| Sending on without XLM | Yes | Yes, to addresses that are ready |
+| Form | A finished app for end users | Small logic that picks the route, with an example app |
+
+What Lumenia does better: real money, no wallet needed, group payouts, a browser extension, and stronger spending limits for its sponsor.
+
+| Other project | What it does | Difference |
+| --- | --- | --- |
+| [stellar-walletless-claim](https://github.com/getlumenia/stellar-walletless-claim) | Lumenia's small demo of a sponsored claim, with take-back after 7 days | Sampai also chooses between a direct and a held payment |
+| [Preflight](https://github.com/Goodluckigweze/stellar-preflight) | Warns before a payment fails | Sampai completes the payment |
+| [Trustliner](https://github.com/cedricmagne/trustliner) | At foundation stage | Sampai can be run today |
+| [Pocketlet](https://github.com/Valorthon/Pocketlet) | Claim links through an escrow contract. Its README lists them as unverified, with no refund screen | Sampai has a refund screen and testnet proof |
+
+This is based on their READMEs, read on 27 and 28 December 2026. We did not run their apps.
 
 ## License
 
