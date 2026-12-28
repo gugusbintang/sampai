@@ -5,7 +5,7 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: "Sampai: USDC that arrives",
-  description: "Send USDC on Stellar to people who have no XLM and no trustline yet.",
+  description: "Send USDC to a Stellar address that isn't ready to receive it.",
   referrer: "no-referrer",
 };
 export const viewport: Viewport = { width: "device-width", initialScale: 1 };

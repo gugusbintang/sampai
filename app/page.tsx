@@ -92,8 +92,10 @@ export default function SendPage() {
 
   return (
     <>
-      <h1>Send USDC to anyone on Stellar</h1>
-      <p className="lead">If they are not ready to receive it, we hold it until they claim. They need no XLM.</p>
+      <h1>Send USDC to a G... address, even an empty one</h1>
+      <p className="lead">
+        If it isn&apos;t ready, the USDC waits on the Stellar ledger until they claim it. We can&apos;t touch it.
+      </p>
 
       <section className="card">
         <SenderWallet wallet={wallet} onChange={changeWallet} refreshKey={result} locked={busy} />

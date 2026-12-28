@@ -37,6 +37,8 @@ export function createDemoRecipient(): Wallet {
   return toWallet(keypair);
 }
 
+export const hasDemoRecipient = (address: string) => loadDemoRecipient(address)?.address === address;
+
 /** The demo recipient with this address, or else the newest one. */
 export function loadDemoRecipient(address: string): Wallet | null {
   const wallets = recipientSecrets().map((secret) => toWallet(Keypair.fromSecret(secret)));

@@ -12,9 +12,12 @@ import {
   SampaiError,
   type HeldPayment,
 } from "@/lib/sampai";
-import { loadDemoRecipient } from "@/lib/wallet/demo";
+import { hasDemoRecipient, loadDemoRecipient } from "@/lib/wallet/demo";
 import type { Wallet } from "@/lib/wallet/types";
 import { connectVarial } from "@/lib/wallet/varial";
+
+const KEY_IS_ELSEWHERE =
+  "This demo recipient lives in the browser that created it. Open the link there, or connect the wallet that owns this address.";
 
 async function post(path: string, body: object): Promise<Record<string, string>> {
   let response: Response;
@@ -34,7 +37,7 @@ async function post(path: string, body: object): Promise<Record<string, string>>
 
 async function connectDemo(recipient: string): Promise<Wallet> {
   const wallet = loadDemoRecipient(recipient);
-  if (!wallet) throw new SampaiError("NO_WALLET", "This browser has no demo recipient. Create one on the Send page.");
+  if (!wallet) throw new SampaiError("NO_WALLET", KEY_IS_ELSEWHERE);
   return wallet;
 }
 
@@ -144,6 +147,9 @@ export function ClaimPayment({ balanceId }: { balanceId: string }) {
         </div>
       )}
       {wrongWallet && <Notice tone="error">This payment is for a different address</Notice>}
+      {(!wallet || wrongWallet) && !message && !hasDemoRecipient(payment.recipient) && (
+        <Notice tone="info">{KEY_IS_ELSEWHERE}</Notice>
+      )}
       {message && <Notice tone="error">{message}</Notice>}
     </section>
   );

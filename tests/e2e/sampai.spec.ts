@@ -62,6 +62,24 @@ test("O3: the sender takes an unclaimed payment back, but not too early", async 
   await expect(page.getByText("No payments are waiting right now.")).toBeVisible();
 });
 
+test("T14 + W.6: a claim link opened in another browser explains where the key is", async ({ page, browser }) => {
+  await openAsDemoSender(page);
+  const { link } = await sendHeld(page, "1");
+  expect(link).not.toMatch(/S[A-Z2-7]{55}/);
+
+  const otherBrowser = await browser.newContext();
+  const visitor = await otherBrowser.newPage();
+  await visitor.goto(link);
+  const explanation = visitor.getByText(
+    "This demo recipient lives in the browser that created it. Open the link there, or connect the wallet that owns this address.",
+  );
+  await expect(explanation).toBeVisible();
+  await visitor.getByRole("button", { name: "Use demo recipient" }).click();
+  await expect(explanation).toHaveCount(1);
+  await expect(visitor.getByRole("button", { name: /^Claim/ })).toHaveCount(0);
+  await otherBrowser.close();
+});
+
 test("T4 + W.2: unsupported addresses are refused before signing, and a wrong wallet cannot claim", async ({ page }) => {
   const exchange = Keypair.random();
   await fundWithFriendbot(horizon, exchange.publicKey());

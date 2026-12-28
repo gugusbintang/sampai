@@ -7,7 +7,7 @@ export default defineConfig({
   timeout: 150_000,
   expect: { timeout: 60_000 },
   fullyParallel: true,
-  workers: 3,
+  workers: 4,
   use: { ...devices["Pixel 7"], baseURL: url, screenshot: "only-on-failure" },
   webServer: {
     command: "npx next build && npx next start -p 3100",

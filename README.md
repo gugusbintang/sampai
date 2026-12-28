@@ -1,26 +1,24 @@
 # Sampai
 
-**Send USDC on Stellar to someone who is not ready to receive it.**
+Send USDC to a Stellar address that isn't ready to receive it.
 
 A normal USDC payment on Stellar fails if the recipient has no account, or has not turned on USDC (a "trustline"). To fix that, the recipient must first get XLM. Sampai removes that step:
 
-- **Recipient is ready:** the USDC arrives at once.
-- **Recipient is not ready:** the USDC is held on the ledger. The recipient opens a link, signs once, and gets it. They need no XLM.
+- **The address is ready:** the USDC arrives at once.
+- **The address is not ready:** the USDC waits on the Stellar ledger. The recipient opens a link, signs once, and gets it. They need no XLM.
 - **Nobody claims it:** the sender can take the full amount back after 7 days.
 
-"Sampai" is Indonesian for "arrived".
+While the USDC waits, only the recipient and the sender can move it. Sampai cannot. "Sampai" is Indonesian for "arrived".
 
 > This is a pilot on **Stellar testnet**. It uses test money only and is not ready for mainnet.
 
 ## Who it is for
 
-- People who hold USDC and want to pay someone new to Stellar.
-- Recipients who have a `G...` address, but no XLM or no USDC trustline.
-- Wallet developers who want to reuse the logic in [`lib/sampai`](lib/sampai).
+**Developers of wallets and payout apps who already have the recipient's `G...` address.** Their users are the senders and recipients. The payment logic is in [`lib/sampai`](lib/sampai), and the web app in this repo shows it working.
 
-These are assumptions. We have not interviewed users yet.
+This is an assumption. **We have interviewed 0 people so far.**
 
-## Run it
+## How to run
 
 You need [Node.js](https://nodejs.org) 22.12 or newer and an internet connection. You do not need a wallet, Rust, Docker or a database.
 
@@ -45,6 +43,38 @@ Open <http://localhost:3000>.
 To see a refund without waiting 7 days, stop the app, set `NEXT_PUBLIC_RECLAIM_SECONDS=20` in `.env`, and run `npm run demo` again. Send a payment, do not claim it, and open **Sent payments**.
 
 Real transactions from a test run are listed in [EVIDENCE.md](EVIDENCE.md). `npm run evidence` creates new ones. Stop the app first, because both use the same sponsor accounts.
+
+## Use it in your app
+
+`lib/sampai` is a folder to copy into your project, not an npm package. It needs only `@stellar/stellar-sdk`. This example is [`examples/send.ts`](examples/send.ts). Run it on testnet with `npm run example`.
+
+```ts
+import { Keypair } from "@stellar/stellar-sdk";
+import { buildSend, createUsdcHolder, horizon, loadSource, resolve, submitAndConfirm } from "../lib/sampai";
+
+// Your app already has these two. Here: a new testnet sender, and an address with no account yet.
+const sender = Keypair.random();
+await createUsdcHolder(horizon, sender, "10");
+const recipient = Keypair.random().publicKey();
+
+const route = await resolve(horizon, recipient, "2");
+if (route.status === "UNSUPPORTED") throw new Error(route.reason);
+
+const transaction = buildSend({
+  sender: await loadSource(horizon, sender.publicKey()),
+  recipient,
+  amount: "2",
+  status: route.status,
+  reclaimSeconds: 7 * 24 * 60 * 60,
+});
+transaction.sign(sender);
+const hash = await submitAndConfirm(horizon, transaction);
+
+console.log(route.status === "READY" ? "Arrived" : "Waiting to be claimed", hash);
+if (route.status !== "READY") console.log("Claim path: /claim/" + transaction.getClaimableBalanceId(0));
+```
+
+Claims also need a sponsor, because someone has to pay for the recipient's account. Copy `lib/server` too, or use it as a guide.
 
 ## How it works
 
@@ -100,6 +130,7 @@ components/   shared screen parts
 lib/sampai/   payment logic, with no dependency on Next.js or the screens
 lib/server/   sponsor and limits
 lib/wallet/   demo wallet and Varial
+examples/     sending from your own code
 scripts/      setup and evidence
 tests/        unit, testnet and browser tests
 ```
@@ -139,11 +170,27 @@ Ideas for later are in [BACKLOG.md](BACKLOG.md).
 
 ## Similar projects
 
-Based on their READMEs in December 2026. We did not run their code.
+[Lumenia](https://github.com/getlumenia/lumenia) is the closest, and it is further along than Sampai. If your recipient has no wallet at all, use Lumenia.
 
-| Project | What it does | What Sampai adds |
+| | Lumenia | Sampai |
 | --- | --- | --- |
-| [Preflight](https://github.com/Goodluckigweze/stellar-preflight) | Warns before a payment fails | Completes the payment |
-| [Trustliner](https://github.com/cedricmagne/trustliner) | At foundation stage | A working flow you can run |
-| [Pocketlet](https://github.com/Valorthon/Pocketlet) | Claim links through an escrow contract. Its README lists them as unverified, with no refund screen | A refund screen, no smart contract, and testnet proof |
-| [stellar-walletless-claim](https://github.com/getlumenia/stellar-walletless-claim) | The closest one: a minimal demo of a sponsored claim, where the sender can also take the money back after 7 days | Chooses direct or held payment for you, in a full web app with a protected sponsor API |
+| Stage | Limited pilot on mainnet | Pilot on testnet |
+| Recipient | Has no wallet. A new account is created for them | Already has a `G...` address and holds the key |
+| Where the money waits | A smart contract, for payments by link | Stellar's built-in claimable balance, no smart contract |
+| Sending on without XLM | Yes | Not yet |
+| Form | A finished app for end users | Small logic that picks the route, with an example app |
+
+What Lumenia does better: real money, no wallet needed, group payouts, a browser extension, and stronger spending limits for its sponsor.
+
+| Other project | What it does | Difference |
+| --- | --- | --- |
+| [stellar-walletless-claim](https://github.com/getlumenia/stellar-walletless-claim) | Lumenia's small demo of a sponsored claim, with take-back after 7 days | Sampai also chooses between a direct and a held payment |
+| [Preflight](https://github.com/Goodluckigweze/stellar-preflight) | Warns before a payment fails | Sampai completes the payment |
+| [Trustliner](https://github.com/cedricmagne/trustliner) | At foundation stage | Sampai can be run today |
+| [Pocketlet](https://github.com/Valorthon/Pocketlet) | Claim links through an escrow contract. Its README lists them as unverified, with no refund screen | Sampai has a refund screen and testnet proof |
+
+This is based on their READMEs, read on 27 and 28 December 2026. We did not run their apps.
+
+## License
+
+[MIT](LICENSE)

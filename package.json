@@ -2,6 +2,7 @@
   "name": "sampai",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "engines": {
     "node": ">=22.12.0"
@@ -15,6 +16,7 @@
     "test": "vitest run tests/unit",
     "test:testnet": "vitest run tests/testnet",
     "test:e2e": "playwright test",
+    "example": "tsx examples/send.ts",
     "evidence": "tsx --env-file=.env scripts/evidence.ts"
   },
   "dependencies": {
