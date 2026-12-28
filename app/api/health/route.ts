@@ -1,4 +1,4 @@
-import { isSponsorReady } from "@/lib/server/claims";
+import { isSponsorReady } from "@/lib/server/funds";
 
 export const dynamic = "force-dynamic";
 

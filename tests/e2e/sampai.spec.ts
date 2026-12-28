@@ -21,7 +21,7 @@ async function sendHeld(page: Page, amount: string) {
   return { recipient, link: await page.getByLabel("Claim link").inputValue() };
 }
 
-test("O1 + O2: send to an empty account, claim it, then pay the same account directly", async ({ page }) => {
+test("O1 + O2 + O5: send to an empty account, claim, send on with 0 XLM, then pay it directly", async ({ page }) => {
   await openAsDemoSender(page);
   const { recipient, link } = await sendHeld(page, "5");
 
@@ -30,7 +30,27 @@ test("O1 + O2: send to an empty account, claim it, then pay the same account dir
   await page.getByRole("button", { name: "Use demo recipient" }).click();
   await page.getByRole("button", { name: "Claim 5 USDC" }).click();
   await expect(page.getByTestId("claimed").getByTestId("balance")).toHaveText("5 USDC");
+  const sender = await page.getByLabel("To", { exact: true }).inputValue();
   expect(await balances(recipient)).toMatchObject({ usdc: "5.0000000", xlm: "0.0000000" });
+
+  await expect(page.getByRole("heading", { name: "Send some on. Still no XLM needed." })).toBeVisible();
+  await page.getByLabel("To", { exact: true }).fill(Keypair.random().publicKey());
+  await page.getByRole("button", { name: "Sign and send" }).click();
+  await expect(
+    page.getByText("This address can't receive USDC yet. Sending on works only to ready accounts for now."),
+  ).toBeVisible();
+
+  // T13: the payment succeeds, but the browser never hears back. Trying again must not pay twice.
+  await page.getByLabel("To", { exact: true }).fill(sender);
+  await page.route("**/api/send/submit", async (route) => {
+    await route.fetch();
+    await route.abort();
+  }, { times: 1 });
+  await page.getByRole("button", { name: "Sign and send" }).click();
+  await page.getByRole("button", { name: "Check this payment again" }).click();
+  await expect(page.getByTestId("balances-after")).toHaveText("4 USDC and 0 XLM");
+  expect(await balances(recipient)).toMatchObject({ usdc: "4.0000000", xlm: "0.0000000" });
+  expect((await balances(sender)).usdc).toBe("21.0000000");
 
   await page.goto(link);
   await expect(page.getByText("Already claimed or returned")).toBeVisible();
@@ -42,7 +62,7 @@ test("O1 + O2: send to an empty account, claim it, then pay the same account dir
   await expect(page.getByRole("heading", { name: "Arrives now" })).toBeVisible();
   await page.getByRole("button", { name: "Sign and send" }).click();
   await expect(page.getByRole("heading", { name: "Payment arrived" })).toBeVisible();
-  expect((await balances(recipient)).usdc).toBe("6.0000000");
+  expect((await balances(recipient)).usdc).toBe("5.0000000");
 });
 
 test("O3: the sender takes an unclaimed payment back, but not too early", async ({ page }) => {

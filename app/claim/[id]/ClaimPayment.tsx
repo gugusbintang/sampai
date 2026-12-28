@@ -2,6 +2,8 @@
 
 import { Transaction } from "@stellar/stellar-sdk";
 import { useCallback, useEffect, useState } from "react";
+import { post } from "@/components/api";
+import { SendOn } from "@/components/SendOn";
 import { formatDate, messageOf, Notice, shortAddress, TransactionLink } from "@/components/ui";
 import {
   findUsdcTrustline,
@@ -18,22 +20,6 @@ import { connectVarial } from "@/lib/wallet/varial";
 
 const KEY_IS_ELSEWHERE =
   "This demo recipient lives in the browser that created it. Open the link there, or connect the wallet that owns this address.";
-
-async function post(path: string, body: object): Promise<Record<string, string>> {
-  let response: Response;
-  try {
-    response = await fetch(path, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(body),
-    });
-  } catch {
-    throw new SampaiError("NETWORK", "Could not reach the server. Please try again.", true);
-  }
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new SampaiError(data.code ?? "INTERNAL", data.message ?? "Something went wrong.");
-  return data;
-}
 
 async function connectDemo(recipient: string): Promise<Wallet> {
   const wallet = loadDemoRecipient(recipient);
@@ -90,9 +76,8 @@ export function ClaimPayment({ balanceId }: { balanceId: string }) {
           </p>
         )}
         <TransactionLink hash={claimed.hash} />
-        <Notice tone="info">
-          Receiving USDC now works directly. To send it on, you still need a little XLM for the network fee.
-        </Notice>
+        <p>From now on, USDC sent to this address arrives directly.</p>
+        {wallet && payment && <SendOn wallet={wallet} defaultTo={payment.sender} />}
       </section>
     );
   }

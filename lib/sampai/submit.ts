@@ -8,6 +8,7 @@ const MESSAGES: Record<string, string> = {
   op_does_not_exist: "Already claimed or returned",
   op_cannot_claim: "This payment cannot be taken back yet.",
   op_no_trust: "This account no longer accepts USDC. Turn USDC on and try again.",
+  op_no_destination: "The recipient's account no longer exists.",
   op_line_full: "This account has reached its USDC limit.",
   op_already_exists: "The account changed in the meantime. Please try again.",
   tx_insufficient_balance: "This wallet does not have enough XLM for the network fee.",

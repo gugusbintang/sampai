@@ -50,6 +50,14 @@ export async function send(sender: Keypair, recipient: string, amount = "2", rec
   return { hash, status: resolution.status, balanceId: held ? transaction.getClaimableBalanceId(0) : "" };
 }
 
+/** A recipient who just claimed 5 USDC: an account that holds USDC and 0 XLM. */
+export async function newClaimedRecipient(sender: Keypair, claimWith: (held: string, to: Keypair) => Promise<string>) {
+  const recipient = Keypair.random();
+  const held = await send(sender, recipient.publicKey(), "5");
+  const claimHash = await claimWith(held.balanceId, recipient);
+  return { recipient, held, claimHash };
+}
+
 /** Claims at library level, with one key acting as both sponsor and channel. */
 export async function claim(sponsor: Keypair, recipient: Keypair, balanceId: string) {
   const { status } = await resolve(horizon, recipient.publicKey(), "1");

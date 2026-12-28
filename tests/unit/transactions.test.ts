@@ -5,12 +5,14 @@ import {
   buildClaim,
   buildReclaim,
   buildSend,
+  buildSendOn,
   expiresAt,
   formatAmount,
   NETWORK_PASSPHRASE,
   parseHeldPayment,
   USDC,
   verifyClaim,
+  verifySendOn,
   type ClaimParams,
 } from "@/lib/sampai";
 
@@ -169,6 +171,47 @@ describe("S.1 verifyClaim", () => {
     expect(() => verify(buildClaim(claimParams()))).toThrow(/not signed/);
     expect(() => verify(signed(buildClaim(claimParams()), stranger))).toThrow(/not signed/);
     expect(() => verifyClaim("garbage", sponsor.publicKey(), [])).toThrow(/not a valid/);
+  });
+});
+
+describe("C.2 verifySendOn", () => {
+  const [from, to] = [recipient.publicKey(), sender.publicKey()];
+  const sendOn = (operations: ReturnType<typeof Operation.payment>[], fee = "10000") => {
+    const builder = new TransactionBuilder(new Account(channel.publicKey(), "7"), {
+      fee,
+      networkPassphrase: NETWORK_PASSPHRASE,
+      timebounds: { minTime: 0, maxTime: expiresAt() },
+    });
+    operations.forEach((operation) => builder.addOperation(operation));
+    const transaction = builder.build();
+    transaction.sign(recipient);
+    return transaction;
+  };
+  const payment = (overrides = {}) =>
+    Operation.payment({ destination: to, asset: USDC, amount: "1", source: from, ...overrides });
+  const verify = (transaction: Transaction) => verifySendOn(transaction.toXDR(), [channel.publicKey()]);
+
+  test("accepts what buildSendOn makes, and keeps only the owner's signature", () => {
+    const params = { from, to, amount: "1", channel: new Account(channel.publicKey(), "7"), maxTime: expiresAt() };
+    const transaction = buildSendOn(params);
+    transaction.sign(recipient, stranger);
+    expect(verify(transaction).transaction.signatures).toHaveLength(1);
+    expect(types(transaction)).toEqual(["payment"]);
+  });
+
+  test("T12: refuses another asset, an added operation, a higher fee and a tiny amount", () => {
+    expect(() => verify(sendOn([payment({ asset: Asset.native() })]))).toThrow(/changed/);
+    expect(() => verify(sendOn([payment(), payment({ asset: Asset.native(), source: channel.publicKey() })]))).toThrow(
+      /changed/,
+    );
+    expect(() => verify(sendOn([payment()], "5000000"))).toThrow(/changed/);
+    expect(() => verify(sendOn([payment({ amount: "0.5" })]))).toThrow(/minimum/);
+  });
+
+  test("never lets the channel itself be the payer, and needs the owner's signature", () => {
+    expect(() => verify(sendOn([payment({ source: channel.publicKey() })]))).toThrow(/not signed/);
+    expect(() => verify(sendOn([payment({ source: undefined })]))).toThrow(/not a payment/);
+    expect(() => verify(sendOn([payment({ source: stranger.publicKey() })]))).toThrow(/not signed/);
   });
 });
 

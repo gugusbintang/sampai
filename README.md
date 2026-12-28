@@ -6,6 +6,7 @@ A normal USDC payment on Stellar fails if the recipient has no account, or has n
 
 - **The address is ready:** the USDC arrives at once.
 - **The address is not ready:** the USDC waits on the Stellar ledger. The recipient opens a link, signs once, and gets it. They need no XLM.
+- **After claiming:** the recipient can send USDC on to any address that is ready, still with 0 XLM.
 - **Nobody claims it:** the sender can take the full amount back after 7 days.
 
 While the USDC waits, only the recipient and the sender can move it. Sampai cannot. "Sampai" is Indonesian for "arrived".
@@ -38,7 +39,8 @@ Open <http://localhost:3000>.
 2. Click **Use a new, empty demo recipient**, then **Continue**. The screen says **Held until they claim**.
 3. Click **Sign and send**, then **Open the claim page**.
 4. Click **Use demo recipient**, then **Claim**. The recipient now has USDC and 0 XLM.
-5. Send to the same address again. This time the screen says **Arrives now**.
+5. Under **Send some on**, click **Sign and send**. The recipient pays the sender 1 USDC and still has 0 XLM.
+6. Go to **Send** and pay the same recipient again. This time the screen says **Arrives now**.
 
 To see a refund without waiting 7 days, stop the app, set `NEXT_PUBLIC_RECLAIM_SECONDS=20` in `.env`, and run `npm run demo` again. Send a payment, do not claim it, and open **Sent payments**.
 
@@ -93,7 +95,7 @@ It uses two built-in Stellar features and no smart contract:
 ```
 Browser                       Server                         Stellar testnet
   send, take back  ------------------------------------------> Horizon
-  claim  ------------> build, check, add sponsor signature --> Horizon
+  claim, send on  ---> build, check, add our signature ------> Horizon
 ```
 
 XLM locked while in use, measured on testnet:
@@ -104,13 +106,19 @@ XLM locked while in use, measured on testnet:
 | Sponsor, new account | 1.5 XLM | The account or trustline is closed |
 | Sponsor, trustline only | 0.5 XLM | The trustline is closed |
 
+### Sending on without XLM
+
+A payment on Stellar normally needs XLM for the network fee. Here, one of the sponsor's helper accounts submits the payment and pays the fee. The USDC comes from the recipient, who signs once. The sponsor never supplies USDC.
+
+If the connection drops, the app sends the same signed payment again. The server returns the first result, so nobody pays twice.
+
 ### How the sponsor is protected
 
-- It signs only a transaction it could have built itself. The server rebuilds each claim and compares hashes, so any changed operation, asset, recipient or fee is refused.
-- It checks the recipient's signature before it adds its own.
-- It allows 5 claims per IP address per hour, with a minimum of 1 USDC.
+- It signs only a transaction it could have built itself. The server rebuilds each claim or payment and compares hashes, so any changed operation, asset, recipient or fee is refused.
+- It checks the user's signature before it adds its own.
+- It allows 5 requests per IP address per hour, claims and payments together, with a minimum of 1 USDC.
 - It stops when less than 50 XLM is available. The USDC stays safe on the ledger.
-- Ten helper accounts submit the claims, so people can claim at the same moment.
+- Ten helper accounts submit the transactions, so several people can use it at the same moment.
 
 ### API
 
@@ -118,6 +126,8 @@ XLM locked while in use, measured on testnet:
 | --- | --- | --- |
 | `POST /api/claim/build` | `balanceId`, `recipient` | `xdr` to sign, valid for 120 seconds |
 | `POST /api/claim/submit` | `xdr` signed by the recipient | `hash` |
+| `POST /api/send/build` | `from`, `to`, `amount` | `xdr` to sign, valid for 120 seconds |
+| `POST /api/send/submit` | `xdr` signed by `from` | `hash` |
 | `GET /api/health` | none | `network`, `sponsorReady` |
 
 Errors return `code` and `message`.
@@ -159,11 +169,11 @@ If Varial does not work for you, use the demo wallets.
 
 ## Limits
 
-- After claiming, the recipient has USDC but 0 XLM. **To send it on, they still need XLM** or someone to pay the fee.
+- **Sending on without XLM works only to addresses that can already receive USDC.** It also depends on our sponsor. Without it, the recipient needs XLM for the fee.
 - The recipient can still claim after 7 days, until the sender takes the money back. Whoever is first gets it.
 - Only USDC on testnet, issued by Circle. Demo senders buy it with test XLM on Stellar's testnet exchange.
 - Demo keys are stored in your browser. If you clear its data, unclaimed demo payments can only be taken back, and only if the sender key is still there.
-- Claim limits are kept in memory, so run one server process. Put a trusted proxy in front of a public server, because the IP limit depends on `x-forwarded-for`.
+- Limits are kept in memory, so run one server process. Put a trusted proxy in front of a public server, because the IP limit depends on `x-forwarded-for`.
 - `npm audit` reports issues in packages used by Stellar's own SDKs (`axios` and `semver`). They have to be fixed there.
 
 Ideas for later are in [BACKLOG.md](BACKLOG.md).
@@ -177,7 +187,7 @@ Ideas for later are in [BACKLOG.md](BACKLOG.md).
 | Stage | Limited pilot on mainnet | Pilot on testnet |
 | Recipient | Has no wallet. A new account is created for them | Already has a `G...` address and holds the key |
 | Where the money waits | A smart contract, for payments by link | Stellar's built-in claimable balance, no smart contract |
-| Sending on without XLM | Yes | Not yet |
+| Sending on without XLM | Yes | Yes, to addresses that are ready |
 | Form | A finished app for end users | Small logic that picks the route, with an example app |
 
 What Lumenia does better: real money, no wallet needed, group payouts, a browser extension, and stronger spending limits for its sponsor.

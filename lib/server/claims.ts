@@ -3,7 +3,6 @@ import {
   expiresAt,
   getHeldPayment,
   horizon,
-  isConfirmed,
   loadSource,
   MIN_AMOUNT,
   resolve,
@@ -12,37 +11,9 @@ import {
   toStroops,
   verifyClaim,
 } from "@/lib/sampai";
-import { channelKeypairs, getClaimDesk, getSponsor } from "./channels";
-
-const MIN_SPONSOR_XLM = 50;
-const BASE_RESERVE_XLM = 0.5;
-/** Extra time before a channel is reused, in case ledger and server clocks differ. */
-const LEASE_MARGIN_MS = 15_000;
-
-/** XLM the sponsor can still spend, after the reserves it already has locked. */
-async function sponsorAvailableXlm(address: string): Promise<number> {
-  const account = await horizon.loadAccount(address);
-  const native = account.balances.find((line) => line.asset_type === "native");
-  const entries = 2 + account.subentry_count + account.num_sponsoring - account.num_sponsored;
-  return Number(native?.balance ?? 0) - entries * BASE_RESERVE_XLM;
-}
-
-export async function isSponsorReady(): Promise<boolean> {
-  try {
-    return (await sponsorAvailableXlm(getSponsor().publicKey())) >= MIN_SPONSOR_XLM;
-  } catch {
-    return false;
-  }
-}
-
-async function assertSponsorReady(): Promise<void> {
-  const available = await sponsorAvailableXlm(getSponsor().publicKey()).catch(() => {
-    throw new SampaiError("NETWORK", "Could not reach the Stellar network. Please try again.", true);
-  });
-  if (available < MIN_SPONSOR_XLM) {
-    throw new SampaiError("SPONSOR_LOW", "Sponsor is out of funds. Your USDC is still safe.");
-  }
-}
+import { channelKeypairs, getClaimDesk, getSponsor, LEASE_MARGIN_MS } from "./channels";
+import { assertSponsorReady } from "./funds";
+import { unlessConfirmed } from "./settled";
 
 async function getPaymentFor(balanceId: string, recipient: string) {
   const payment = await getHeldPayment(horizon, balanceId);
@@ -74,28 +45,22 @@ export async function prepareClaim(ip: string, balanceId: string, recipient: str
   }).toXDR();
 }
 
-export async function submitClaim(xdr: string): Promise<string> {
-  const sponsor = getSponsor();
-  const channels = channelKeypairs(sponsor);
-  const claim = verifyClaim(xdr, sponsor.publicKey(), channels.map((key) => key.publicKey()));
-  const { transaction, balanceId, recipient } = claim;
+export const submitClaim = (xdr: string): Promise<string> =>
+  unlessConfirmed(xdr, async () => {
+    const sponsor = getSponsor();
+    const channels = channelKeypairs(sponsor);
+    const claim = verifyClaim(xdr, sponsor.publicKey(), channels.map((key) => key.publicKey()));
+    const { transaction, balanceId } = claim;
 
-  try {
-    await getPaymentFor(balanceId, recipient);
-  } catch (error) {
-    // The money is gone. If this very transaction took it, a repeated request is still a success.
-    const hash = Buffer.from(transaction.hash()).toString("hex");
-    if (error instanceof SampaiError && error.code === "GONE" && (await isConfirmed(horizon, hash))) return hash;
-    throw error;
-  }
-  if (!getClaimDesk().holds(balanceId, claim.channel)) {
-    throw new SampaiError("EXPIRED", "This claim expired. Please try again.", true);
-  }
-  await assertSponsorReady();
+    await getPaymentFor(balanceId, claim.recipient);
+    if (!getClaimDesk().holds(balanceId, claim.channel)) {
+      throw new SampaiError("EXPIRED", "This claim expired. Please try again.", true);
+    }
+    await assertSponsorReady();
 
-  transaction.sign(channels.find((key) => key.publicKey() === claim.channel)!);
-  if (claim.needsTrustline) transaction.sign(sponsor);
-  const hash = await submitAndConfirm(horizon, transaction);
-  getClaimDesk().close(balanceId);
-  return hash;
-}
+    transaction.sign(channels.find((key) => key.publicKey() === claim.channel)!);
+    if (claim.needsTrustline) transaction.sign(sponsor);
+    const hash = await submitAndConfirm(horizon, transaction);
+    getClaimDesk().close(balanceId);
+    return hash;
+  });

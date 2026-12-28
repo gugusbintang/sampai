@@ -6,5 +6,5 @@ export * from "./network";
 export * from "./resolve";
 export * from "./submit";
 export * from "./transactions";
-export * from "./verifyClaim";
+export * from "./verify";
 export * from "./testnetAccounts";

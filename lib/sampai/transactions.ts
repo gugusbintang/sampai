@@ -72,6 +72,23 @@ export function buildClaim(params: ClaimParams): Transaction {
   return builder.addOperation(Operation.claimClaimableBalance({ balanceId, source: recipient })).build();
 }
 
+export type SendOnParams = {
+  /** Supplies the sequence number and pays the network fee. It never supplies USDC. */
+  channel: Account;
+  from: string;
+  to: string;
+  amount: string;
+  maxTime: number;
+};
+
+/** A direct USDC payment for a sender who has no XLM for the network fee. */
+export function buildSendOn({ channel, from, to, amount, maxTime }: SendOnParams): Transaction {
+  assertValidAmount(amount);
+  return startTransaction(channel, maxTime)
+    .addOperation(Operation.payment({ destination: to, asset: USDC, amount, source: from }))
+    .build();
+}
+
 export function buildReclaim(sender: Account, balanceId: string): Transaction {
   return startTransaction(sender, expiresAt())
     .addOperation(Operation.claimClaimableBalance({ balanceId }))

@@ -7,8 +7,10 @@ import { SampaiError } from "@/lib/sampai";
  */
 const CHANNEL_COUNT = 10;
 const HOUR_MS = 3_600_000;
+/** Extra time before a channel is reused, in case ledger and server clocks differ. */
+export const LEASE_MARGIN_MS = 15_000;
 
-type Lease = { channel: string; expiresAt: number };
+type Lease = { channel: string; expiresAt: number; issuedHash?: string };
 
 export function getSponsor(): Keypair {
   try {
@@ -27,7 +29,7 @@ export function channelKeypairs(sponsor: Keypair): Keypair[] {
   );
 }
 
-/** Keeps leases and claim limits in memory, which is enough for a single server process. */
+/** Keeps leases and limits in memory, which is enough for a single server process. */
 export class ClaimDesk {
   private leases = new Map<string, Lease>();
   private claimsByIp = new Map<string, Map<string, number>>();
@@ -37,21 +39,24 @@ export class ClaimDesk {
     private claimsPerHour: number,
   ) {}
 
-  /** Reserves a channel for this payment. Asking again for the same payment returns the same channel. */
-  open(ip: string, balanceId: string, expiresAt: number, now = Date.now()): string {
+  /**
+   * Reserves a channel and counts the request towards the IP limit. Asking again with the same key
+   * (a claim uses its balance ID) returns the same channel and is not counted twice.
+   */
+  open(ip: string, key: string, expiresAt: number, now = Date.now()): string {
     this.forgetOld(now);
     const claims = this.claimsByIp.get(ip) ?? new Map<string, number>();
-    if (!claims.has(balanceId) && claims.size >= this.claimsPerHour) {
-      throw new SampaiError("RATE_LIMITED", "Too many claims from this network. Please try again in an hour.");
+    if (!claims.has(key) && claims.size >= this.claimsPerHour) {
+      throw new SampaiError("RATE_LIMITED", "Too many requests from this network. Please try again in an hour.");
     }
     const busy = new Set([...this.leases.values()].map((lease) => lease.channel));
     const channel =
-      this.leases.get(balanceId)?.channel ?? this.channels.find((candidate) => !busy.has(candidate));
-    if (!channel) throw new SampaiError("BUSY", "Many people are claiming right now. Please try again shortly.", true);
+      this.leases.get(key)?.channel ?? this.channels.find((candidate) => !busy.has(candidate));
+    if (!channel) throw new SampaiError("BUSY", "Many people are using Sampai right now. Please try again shortly.", true);
 
-    if (!claims.has(balanceId)) claims.set(balanceId, now);
+    if (!claims.has(key)) claims.set(key, now);
     this.claimsByIp.set(ip, claims);
-    this.leases.set(balanceId, { channel, expiresAt });
+    this.leases.set(key, { channel, expiresAt });
     return channel;
   }
 
@@ -59,8 +64,18 @@ export class ClaimDesk {
     return this.leases.get(balanceId)?.channel === channel;
   }
 
-  close(balanceId: string): void {
-    this.leases.delete(balanceId);
+  /** Remembers the exact transaction we handed out, so an edited one is refused even if signed again. */
+  recordIssued(key: string, hash: string): void {
+    const lease = this.leases.get(key);
+    if (lease) lease.issuedHash = hash;
+  }
+
+  findByChannel(channel: string): (Lease & { key: string }) | undefined {
+    for (const [key, lease] of this.leases) if (lease.channel === channel) return { key, ...lease };
+  }
+
+  close(key: string): void {
+    this.leases.delete(key);
   }
 
   private forgetOld(now: number): void {

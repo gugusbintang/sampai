@@ -27,3 +27,12 @@ test("S.2: five claims per IP per hour, retries are free, other IPs are unaffect
   expect(desk.open("other", "6", 10, 1)).toBeTruthy();
   expect(desk.open("ip", "7", HOUR + 10, HOUR)).toBeTruthy();
 });
+
+test("S.3: the desk remembers the exact transaction it handed out", () => {
+  const desk = new ClaimDesk(["A"], 5);
+  desk.open("ip", "one", 100, 0);
+  desk.recordIssued("one", "hash");
+  expect(desk.findByChannel("A")).toMatchObject({ key: "one", issuedHash: "hash" });
+  desk.close("one");
+  expect(desk.findByChannel("A")).toBeUndefined();
+});
