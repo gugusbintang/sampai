@@ -8,6 +8,7 @@ import { balances, claim, newClaimedRecipient, newSender } from "@/scripts/flows
 
 /** Needs the .env made by `npm run setup`. */
 process.loadEnvFile(".env");
+process.env.CLAIMS_PER_HOUR = "5";
 
 /** Test files run side by side with the same channels. This one leaves the first four to the server tests. */
 for (let index = 0; index < 4; index++) getClaimDesk().open("reserved", `reserved-${index}`, Infinity);

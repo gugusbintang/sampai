@@ -3,16 +3,17 @@
 import { Transaction } from "@stellar/stellar-sdk";
 import { useCallback, useEffect, useState } from "react";
 import { post } from "@/components/api";
-import { SendOn } from "@/components/SendOn";
+import { RecipientAccount } from "@/components/RecipientAccount";
 import { formatDate, messageOf, Notice, shortAddress, TransactionLink } from "@/components/ui";
 import {
-  findUsdcTrustline,
   formatAmount,
   getHeldPayment,
+  getPastPayment,
   horizon,
   NETWORK_PASSPHRASE,
   SampaiError,
   type HeldPayment,
+  type PastPayment,
 } from "@/lib/sampai";
 import { hasDemoRecipient, loadDemoRecipient } from "@/lib/wallet/demo";
 import type { Wallet } from "@/lib/wallet/types";
@@ -33,13 +34,22 @@ export function ClaimPayment({ balanceId }: { balanceId: string }) {
   const [wallet, setWallet] = useState<Wallet | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
-  const [claimed, setClaimed] = useState<{ hash: string; balance: string } | null>(null);
+  const [claimHash, setClaimHash] = useState("");
+  const [past, setPast] = useState<PastPayment | null>(null);
 
   const load = useCallback(async () => {
     setLoadError("");
     try {
       setPayment(await getHeldPayment(horizon, balanceId));
     } catch (error) {
+      if (error instanceof SampaiError && error.code === "GONE") {
+        const history = await getPastPayment(horizon, balanceId).catch(() => null);
+        if (history?.claimedByRecipient) {
+          if (hasDemoRecipient(history.recipient)) setWallet(loadDemoRecipient(history.recipient));
+          setPast(history);
+          return;
+        }
+      }
       setLoadError(messageOf(error));
     }
   }, [balanceId]);
@@ -62,22 +72,56 @@ export function ClaimPayment({ balanceId }: { balanceId: string }) {
       const { xdr } = await post("/api/claim/build", { balanceId, recipient: recipient.address });
       const signed = await recipient.sign(new Transaction(xdr, NETWORK_PASSPHRASE));
       const { hash } = await post("/api/claim/submit", { xdr: signed.toXDR() });
-      const account = await horizon.loadAccount(recipient.address).catch(() => null);
-      setClaimed({ hash, balance: (account && findUsdcTrustline(account)?.balance) ?? "" });
+      setClaimHash(hash);
     });
 
-  if (claimed) {
+  const recipient = payment?.recipient ?? past?.recipient;
+  const wrongWallet = wallet !== null && wallet.address !== recipient;
+  const walletPicker = recipient && (!wallet || wrongWallet) && (
+    <>
+      <div className="row">
+        <button type="button" disabled={busy} onClick={() => run(async () => setWallet(await connectDemo(recipient)))}>
+          Use demo recipient
+        </button>
+        <button
+          type="button"
+          className="secondary"
+          disabled={busy}
+          onClick={() => run(async () => setWallet(await connectVarial()))}
+        >
+          Connect Varial
+        </button>
+      </div>
+      {wrongWallet && <Notice tone="error">This payment is for a different address</Notice>}
+      {!message && !hasDemoRecipient(recipient) && <Notice tone="info">{KEY_IS_ELSEWHERE}</Notice>}
+    </>
+  );
+
+  if (claimHash && wallet && payment) {
     return (
       <section className="card stack" data-testid="claimed">
         <h1>The money is yours</h1>
-        {claimed.balance && (
-          <p>
-            Your balance: <strong data-testid="balance">{formatAmount(claimed.balance)} USDC</strong>
-          </p>
+        <RecipientAccount wallet={wallet} payer={payment.sender} />
+        <TransactionLink hash={claimHash} label="View the claim" />
+      </section>
+    );
+  }
+  if (past) {
+    return (
+      <section className="card stack" data-testid="past">
+        <h1>This payment was claimed</h1>
+        {wallet && !wrongWallet ? (
+          <RecipientAccount wallet={wallet} payer={past.sender} />
+        ) : (
+          <>
+            <p>
+              Is <code title={past.recipient}>{shortAddress(past.recipient)}</code> your address? Connect it to see
+              your balance and send USDC on without XLM.
+            </p>
+            {walletPicker}
+          </>
         )}
-        <TransactionLink hash={claimed.hash} />
-        <p>From now on, USDC sent to this address arrives directly.</p>
-        {wallet && payment && <SendOn wallet={wallet} defaultTo={payment.sender} />}
+        {message && <Notice tone="error">{message}</Notice>}
       </section>
     );
   }
@@ -94,7 +138,6 @@ export function ClaimPayment({ balanceId }: { balanceId: string }) {
   }
   if (!payment) return <p role="status">Looking up this payment…</p>;
 
-  const wrongWallet = wallet !== null && wallet.address !== payment.recipient;
   return (
     <section className="card stack">
       <h1>Someone sent you USDC</h1>
@@ -108,33 +151,12 @@ export function ClaimPayment({ balanceId }: { balanceId: string }) {
       </p>
       <p className="hint">Claim it soon: the sender can take it back from {formatDate(payment.reclaimableAt)}.</p>
 
-      {wallet && !wrongWallet ? (
+      {wallet && !wrongWallet && (
         <button type="button" disabled={busy} onClick={() => claim(wallet)}>
           {busy ? "Claiming…" : `Claim ${formatAmount(payment.amount)} USDC`}
         </button>
-      ) : (
-        <div className="row">
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => run(async () => setWallet(await connectDemo(payment.recipient)))}
-          >
-            Use demo recipient
-          </button>
-          <button
-            type="button"
-            className="secondary"
-            disabled={busy}
-            onClick={() => run(async () => setWallet(await connectVarial()))}
-          >
-            Connect Varial
-          </button>
-        </div>
       )}
-      {wrongWallet && <Notice tone="error">This payment is for a different address</Notice>}
-      {(!wallet || wrongWallet) && !message && !hasDemoRecipient(payment.recipient) && (
-        <Notice tone="info">{KEY_IS_ELSEWHERE}</Notice>
-      )}
+      {walletPicker}
       {message && <Notice tone="error">{message}</Notice>}
     </section>
   );

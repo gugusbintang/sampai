@@ -92,9 +92,9 @@ export default function SendPage() {
 
   return (
     <>
-      <h1>Send USDC to a G... address, even an empty one</h1>
+      <h1>Send USDC, even if the address isn&apos;t ready</h1>
       <p className="lead">
-        If it isn&apos;t ready, the USDC waits on the Stellar ledger until they claim it. We can&apos;t touch it.
+        Paste a Stellar address that starts with G. If it isn&apos;t ready, the USDC waits on the Stellar ledger until they claim it. We can&apos;t touch it.
       </p>
 
       <section className="card">

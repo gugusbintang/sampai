@@ -2,7 +2,7 @@
 
 import { Transaction } from "@stellar/stellar-sdk";
 import { useState, type FormEvent } from "react";
-import { findUsdcTrustline, formatAmount, horizon, NETWORK_PASSPHRASE, SampaiError } from "@/lib/sampai";
+import { NETWORK_PASSPHRASE, SampaiError } from "@/lib/sampai";
 import type { Wallet } from "@/lib/wallet/types";
 import { post } from "./api";
 import { messageOf, Notice, TransactionLink } from "./ui";
@@ -10,23 +10,21 @@ import { messageOf, Notice, TransactionLink } from "./ui";
 /** After these errors the payment may still have gone through, so we must not build a new one. */
 const UNCERTAIN = ["NETWORK", "PENDING", "UNKNOWN_RESULT", "INTERNAL"];
 
-type Result = { hash: string; amount: string; balances: string };
+type Props = {
+  wallet: Wallet;
+  defaultTo: string;
+  /** Called before the result is shown, so the balance on the page is already up to date. */
+  onSent: () => Promise<void>;
+};
 
-async function readBalances(address: string): Promise<string> {
-  const account = await horizon.loadAccount(address).catch(() => null);
-  if (!account) return "";
-  const xlm = account.balances.find((line) => line.asset_type === "native")?.balance ?? "0";
-  return `${formatAmount(findUsdcTrustline(account)?.balance ?? "0")} USDC and ${formatAmount(xlm)} XLM`;
-}
-
-export function SendOn({ wallet, defaultTo }: { wallet: Wallet; defaultTo: string }) {
+export function SendOn({ wallet, defaultTo, onSent }: Props) {
   const [to, setTo] = useState(defaultTo);
   const [amount, setAmount] = useState("1");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   /** Signed, but we do not know yet whether it arrived. */
   const [unsettledXdr, setUnsettledXdr] = useState("");
-  const [result, setResult] = useState<Result | null>(null);
+  const [result, setResult] = useState<{ hash: string; amount: string } | null>(null);
 
   const buildAndSign = async () => {
     const { xdr } = await post("/api/send/build", { from: wallet.address, to: to.trim(), amount: amount.trim() });
@@ -42,7 +40,8 @@ export function SendOn({ wallet, defaultTo }: { wallet: Wallet; defaultTo: strin
       setUnsettledXdr(xdr);
       const { hash } = await post("/api/send/submit", { xdr });
       setUnsettledXdr("");
-      setResult({ hash, amount: amount.trim(), balances: await readBalances(wallet.address) });
+      await onSent();
+      setResult({ hash, amount: amount.trim() });
     } catch (error) {
       if (!(error instanceof SampaiError && UNCERTAIN.includes(error.code))) setUnsettledXdr("");
       setMessage(messageOf(error));
@@ -55,11 +54,6 @@ export function SendOn({ wallet, defaultTo }: { wallet: Wallet; defaultTo: strin
     return (
       <div className="stack" data-testid="sent-on">
         <Notice tone="success">You sent {result.amount} USDC without paying any XLM.</Notice>
-        {result.balances && (
-          <p>
-            You now have <strong data-testid="balances-after">{result.balances}</strong>.
-          </p>
-        )}
         <TransactionLink hash={result.hash} />
         <button type="button" className="secondary" onClick={() => setResult(null)}>
           Send more

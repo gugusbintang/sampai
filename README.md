@@ -40,7 +40,8 @@ Open <http://localhost:3000>.
 3. Click **Sign and send**, then **Open the claim page**.
 4. Click **Use demo recipient**, then **Claim**. The recipient now has USDC and 0 XLM.
 5. Under **Send some on**, click **Sign and send**. The recipient pays the sender 1 USDC and still has 0 XLM.
-6. Go to **Send** and pay the same recipient again. This time the screen says **Arrives now**.
+6. Reload the page. The balance and the form are still there.
+7. Go to **Send** and pay the same recipient again. This time the screen says **Arrives now**.
 
 To see a refund without waiting 7 days, stop the app, set `NEXT_PUBLIC_RECLAIM_SECONDS=20` in `.env`, and run `npm run demo` again. Send a payment, do not claim it, and open **Sent payments**.
 
@@ -116,7 +117,8 @@ If the connection drops, the app sends the same signed payment again. The server
 
 - It signs only a transaction it could have built itself. The server rebuilds each claim or payment and compares hashes, so any changed operation, asset, recipient or fee is refused.
 - It checks the user's signature before it adds its own.
-- It allows 5 requests per IP address per hour, claims and payments together, with a minimum of 1 USDC.
+- It allows 30 requests per IP address per hour, claims and payments together, with a minimum of 1 USDC. You can change this with `CLAIMS_PER_HOUR` in `.env`.
+- One IP address can have 5 unfinished requests at a time.
 - It stops when less than 50 XLM is available. The USDC stays safe on the ledger.
 - Ten helper accounts submit the transactions, so several people can use it at the same moment.
 
@@ -173,6 +175,7 @@ If Varial does not work for you, use the demo wallets.
 - The recipient can still claim after 7 days, until the sender takes the money back. Whoever is first gets it.
 - Only USDC on testnet, issued by Circle. Demo senders buy it with test XLM on Stellar's testnet exchange.
 - Demo keys are stored in your browser. If you clear its data, unclaimed demo payments can only be taken back, and only if the sender key is still there.
+- **Two IP addresses can block everyone else for about two minutes.** Together they can reserve all ten helper accounts without signing anything. No money is at risk, but this must be fixed before a public launch.
 - Limits are kept in memory, so run one server process. Put a trusted proxy in front of a public server, because the IP limit depends on `x-forwarded-for`.
 - `npm audit` reports issues in packages used by Stellar's own SDKs (`axios` and `semver`). They have to be fixed there.
 

@@ -7,5 +7,6 @@ Ideas for later. None of these are built.
 - Recipients without a wallet, using passkeys.
 - Notifications for claim links.
 - EURC and USDT0.
+- Stop unsigned requests from reserving helper accounts.
 - Mainnet readiness: audit, stronger sponsor limits, shared storage for limits, monitoring.
 - Let the browser check the claim and send-on transactions before the recipient signs them.

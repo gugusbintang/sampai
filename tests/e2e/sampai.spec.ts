@@ -21,7 +21,7 @@ async function sendHeld(page: Page, amount: string) {
   return { recipient, link: await page.getByLabel("Claim link").inputValue() };
 }
 
-test("O1 + O2 + O5: send to an empty account, claim, send on with 0 XLM, then pay it directly", async ({ page }) => {
+test("O1 + O2 + O5: send to an empty account, claim, send on with 0 XLM, then pay it directly", async ({ page, browser }) => {
   await openAsDemoSender(page);
   const { recipient, link } = await sendHeld(page, "5");
 
@@ -29,7 +29,7 @@ test("O1 + O2 + O5: send to an empty account, claim, send on with 0 XLM, then pa
   await expect(page.getByText("You don't need XLM to claim.")).toBeVisible();
   await page.getByRole("button", { name: "Use demo recipient" }).click();
   await page.getByRole("button", { name: "Claim 5 USDC" }).click();
-  await expect(page.getByTestId("claimed").getByTestId("balance")).toHaveText("5 USDC");
+  await expect(page.getByTestId("balances")).toContainText("5 USDC and 0 XLM");
   const sender = await page.getByLabel("To", { exact: true }).inputValue();
   expect(await balances(recipient)).toMatchObject({ usdc: "5.0000000", xlm: "0.0000000" });
 
@@ -48,12 +48,24 @@ test("O1 + O2 + O5: send to an empty account, claim, send on with 0 XLM, then pa
   }, { times: 1 });
   await page.getByRole("button", { name: "Sign and send" }).click();
   await page.getByRole("button", { name: "Check this payment again" }).click();
-  await expect(page.getByTestId("balances-after")).toHaveText("4 USDC and 0 XLM");
+  await expect(page.getByTestId("sent-on")).toBeVisible();
+  await expect(page.getByTestId("balances")).toContainText("4 USDC and 0 XLM");
+  await expect(page.getByText("5 USDC")).toHaveCount(0);
   expect(await balances(recipient)).toMatchObject({ usdc: "4.0000000", xlm: "0.0000000" });
   expect((await balances(sender)).usdc).toBe("21.0000000");
 
-  await page.goto(link);
-  await expect(page.getByText("Already claimed or returned")).toBeVisible();
+  // After a reload the recipient can still send on. In another browser the page explains what to do.
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "This payment was claimed" })).toBeVisible();
+  await expect(page.getByTestId("balances")).toContainText("4 USDC and 0 XLM");
+  await expect(page.getByLabel("To", { exact: true })).toHaveValue(sender);
+  await page.getByRole("button", { name: "Sign and send" }).click();
+  await expect(page.getByTestId("balances")).toContainText("3 USDC and 0 XLM");
+  const visitor = await (await browser.newContext()).newPage();
+  await visitor.goto(link);
+  await expect(visitor.getByText("This demo recipient lives in the browser that created it.")).toBeVisible();
+  await expect(visitor.getByRole("button", { name: "Sign and send" })).toHaveCount(0);
+  await visitor.context().close();
 
   await page.goto("/");
   await page.getByLabel("Recipient address").fill(recipient);
@@ -62,12 +74,12 @@ test("O1 + O2 + O5: send to an empty account, claim, send on with 0 XLM, then pa
   await expect(page.getByRole("heading", { name: "Arrives now" })).toBeVisible();
   await page.getByRole("button", { name: "Sign and send" }).click();
   await expect(page.getByRole("heading", { name: "Payment arrived" })).toBeVisible();
-  expect((await balances(recipient)).usdc).toBe("5.0000000");
+  expect((await balances(recipient)).usdc).toBe("4.0000000");
 });
 
 test("O3: the sender takes an unclaimed payment back, but not too early", async ({ page }) => {
   await openAsDemoSender(page);
-  await sendHeld(page, "4");
+  const { link } = await sendHeld(page, "4");
   await page.getByRole("link", { name: "Sent payments" }).click();
   const takeBack = page.getByTestId("held-payment").getByRole("button", { name: "Take it back" });
   await expect(takeBack).toBeDisabled();
@@ -80,6 +92,10 @@ test("O3: the sender takes an unclaimed payment back, but not too early", async 
   await expect(page.getByText("4 USDC is back in your wallet.")).toBeVisible();
   await expect(page.getByTestId("balance")).toHaveText("25 USDC");
   await expect(page.getByText("No payments are waiting right now.")).toBeVisible();
+
+  await page.goto(link);
+  await expect(page.getByText("Already claimed or returned")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Sign and send" })).toHaveCount(0);
 });
 
 test("T14 + W.6: a claim link opened in another browser explains where the key is", async ({ page, browser }) => {

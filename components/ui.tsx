@@ -17,9 +17,9 @@ export const Notice = ({ tone, children }: { tone: "error" | "info" | "success";
   </div>
 );
 
-export const TransactionLink = ({ hash }: { hash: string }) => (
+export const TransactionLink = ({ hash, label = "View transaction" }: { hash: string; label?: string }) => (
   <a href={explorerTxUrl(hash)} target="_blank" rel="noreferrer" data-testid="tx-link" data-hash={hash}>
-    View transaction
+    {label}
   </a>
 );
 

@@ -43,6 +43,20 @@ export async function getHeldPayment(server: Horizon.Server, balanceId: string):
   return payment;
 }
 
+export type PastPayment = { sender: string; recipient: string; claimedByRecipient: boolean };
+
+/** What happened to a payment that is no longer waiting, read from the ledger's history. */
+export async function getPastPayment(server: Horizon.Server, balanceId: string): Promise<PastPayment | null> {
+  const page = await readOrNull(() => server.operations().forClaimableBalance(balanceId).order("asc").call());
+  const operations = page?.records ?? [];
+  const created = operations.find((operation) => operation.type === "create_claimable_balance");
+  const taken = operations.find((operation) => operation.type === "claim_claimable_balance");
+  if (!created || !taken) return null;
+  const sender = created.source_account;
+  const recipient = created.claimants.find((claimant) => claimant.destination !== sender)?.destination;
+  return recipient ? { sender, recipient, claimedByRecipient: taken.claimant === recipient } : null;
+}
+
 /** The sender's payments that nobody has claimed yet, newest first (up to 200). */
 export async function listHeldPayments(server: Horizon.Server, sender: string): Promise<HeldPayment[]> {
   const page = await readOrNull(() =>

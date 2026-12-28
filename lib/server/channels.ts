@@ -6,11 +6,14 @@ import { SampaiError } from "@/lib/sampai";
  * claim its own "channel" account lets several people claim at the same moment.
  */
 const CHANNEL_COUNT = 10;
+/** Unfinished requests one IP may have open, so it cannot reserve every channel by itself. */
+const MAX_OPEN_PER_IP = 5;
+const DEFAULT_REQUESTS_PER_HOUR = 30;
 const HOUR_MS = 3_600_000;
 /** Extra time before a channel is reused, in case ledger and server clocks differ. */
 export const LEASE_MARGIN_MS = 15_000;
 
-type Lease = { channel: string; expiresAt: number; issuedHash?: string };
+type Lease = { ip: string; channel: string; expiresAt: number; issuedHash?: string };
 
 export function getSponsor(): Keypair {
   try {
@@ -49,14 +52,18 @@ export class ClaimDesk {
     if (!claims.has(key) && claims.size >= this.claimsPerHour) {
       throw new SampaiError("RATE_LIMITED", "Too many requests from this network. Please try again in an hour.");
     }
-    const busy = new Set([...this.leases.values()].map((lease) => lease.channel));
+    const open = [...this.leases.values()];
+    if (!this.leases.has(key) && open.filter((lease) => lease.ip === ip).length >= MAX_OPEN_PER_IP) {
+      throw new SampaiError("BUSY", "You have several unfinished requests. Please try again in two minutes.", true);
+    }
+    const busy = new Set(open.map((lease) => lease.channel));
     const channel =
       this.leases.get(key)?.channel ?? this.channels.find((candidate) => !busy.has(candidate));
     if (!channel) throw new SampaiError("BUSY", "Many people are using Sampai right now. Please try again shortly.", true);
 
     if (!claims.has(key)) claims.set(key, now);
     this.claimsByIp.set(ip, claims);
-    this.leases.set(key, { channel, expiresAt });
+    this.leases.set(key, { ip, channel, expiresAt });
     return channel;
   }
 
@@ -97,7 +104,7 @@ const shared = globalThis as typeof globalThis & { sampaiClaimDesk?: ClaimDesk }
 export function getClaimDesk(): ClaimDesk {
   shared.sampaiClaimDesk ??= new ClaimDesk(
     channelKeypairs(getSponsor()).map((key) => key.publicKey()),
-    Number(process.env.CLAIMS_PER_HOUR) || 5,
+    Number(process.env.CLAIMS_PER_HOUR) || DEFAULT_REQUESTS_PER_HOUR,
   );
   return shared.sampaiClaimDesk;
 }

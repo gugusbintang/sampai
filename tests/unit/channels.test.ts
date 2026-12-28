@@ -36,3 +36,16 @@ test("S.3: the desk remembers the exact transaction it handed out", () => {
   desk.close("one");
   expect(desk.findByChannel("A")).toBeUndefined();
 });
+
+test("S.3: one IP cannot reserve every channel, and finishing a request frees its place", () => {
+  const desk = new ClaimDesk(["A", "B", "C", "D", "E", "F", "G", "H", "I", "J"], 30);
+  for (const id of ["1", "2", "3", "4", "5"]) desk.open("ip", id, 100, 0);
+  expect(() => desk.open("ip", "6", 100, 0)).toThrow(/unfinished/);
+  expect(desk.open("ip", "5", 100, 0)).toBe("E");
+  desk.close("1");
+  expect(desk.open("ip", "6", 100, 0)).toBe("A");
+
+  // The known limit in the README: a second IP can take the rest.
+  for (const id of ["a", "b", "c", "d", "e"]) desk.open("second", id, 100, 0);
+  expect(() => desk.open("third", "x", 100, 0)).toThrow(/Many people/);
+});
