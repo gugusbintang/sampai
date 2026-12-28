@@ -165,6 +165,7 @@ Testnet's free faucet (Friendbot) is sometimes busy. If a test fails with "fauce
 
 - [ ] Set Varial to Testnet and connect on the Send page. Send 1 USDC to an empty address.
 - [ ] Connect a Varial account that is not funded, and claim a payment sent to it.
+- [ ] From the account that just claimed and has 0 XLM, send 1 USDC on. It must still have 0 XLM.
 - [ ] Connect a different account. The page must say "This payment is for a different address".
 
 If Varial does not work for you, use the demo wallets.
@@ -172,6 +173,7 @@ If Varial does not work for you, use the demo wallets.
 ## Limits
 
 - **Sending on without XLM works only to addresses that can already receive USDC.** It also depends on our sponsor. Without it, the recipient needs XLM for the fee.
+- **Recipients can send on only from their claim link.** The home page has no way back to that form, so they should keep the link. If they lose it, the USDC is still in their own account, but they need XLM or another app to move it.
 - The recipient can still claim after 7 days, until the sender takes the money back. Whoever is first gets it.
 - Only USDC on testnet, issued by Circle. Demo senders buy it with test XLM on Stellar's testnet exchange.
 - Demo keys are stored in your browser. If you clear its data, unclaimed demo payments can only be taken back, and only if the sender key is still there.
