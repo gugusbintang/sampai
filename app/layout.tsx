@@ -21,6 +21,7 @@ export default function Layout({ children }: { children: ReactNode }) {
           </Link>
           <nav>
             <Link href="/">Send</Link>
+            <Link href="/receive">Receive</Link>
             <Link href="/sent">Sent payments</Link>
           </nav>
         </header>

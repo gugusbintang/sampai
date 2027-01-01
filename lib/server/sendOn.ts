@@ -2,21 +2,19 @@ import { randomUUID } from "node:crypto";
 import {
   assertValidAmount,
   buildSendOn,
-  expiresAt,
   findUsdcTrustline,
   hashOf,
   horizon,
   isConfirmed,
-  loadSource,
   readOrNull,
   resolve,
   SampaiError,
-  submitAndConfirm,
   toStroops,
   verifySendOn,
 } from "@/lib/sampai";
-import { channelKeypairs, getClaimDesk, getSponsor, LEASE_MARGIN_MS } from "./channels";
+import { channelKeypairs, getClaimDesk, getSponsor } from "./channels";
 import { assertSponsorReady } from "./funds";
+import { issue, submitIssued } from "./issue";
 import { unlessConfirmed } from "./settled";
 
 async function assertHasUsdc(address: string, amount: string): Promise<void> {
@@ -43,33 +41,22 @@ export async function prepareSendOn(ip: string, from: string, to: string, amount
   await Promise.all([assertHasUsdc(from, amount), assertSponsorReady()]);
 
   // A fresh key each time, so repeated payments from one address all count towards the IP limit.
-  const key = `send-on:${randomUUID()}`;
-  const maxTime = expiresAt();
-  const desk = getClaimDesk();
-  const channel = desk.open(ip, key, maxTime * 1000 + LEASE_MARGIN_MS);
-  const transaction = buildSendOn({ channel: await loadSource(horizon, channel), from, to, amount, maxTime });
-  desk.recordIssued(key, hashOf(transaction));
-  return transaction.toXDR();
+  return issue(ip, `send-on:${randomUUID()}`, (channel, maxTime) =>
+    buildSendOn({ channel, from, to, amount, maxTime }),
+  );
 }
 
 export const submitSendOn = (xdr: string): Promise<string> =>
   unlessConfirmed(xdr, async () => {
     const channels = channelKeypairs(getSponsor());
     const { transaction, channel } = verifySendOn(xdr, channels.map((key) => key.publicKey()));
-    const desk = getClaimDesk();
-    const lease = desk.findByChannel(channel);
-    if (lease?.issuedHash !== hashOf(transaction)) {
-      if (await isConfirmed(horizon, hashOf(transaction))) return hashOf(transaction);
-      if (lease) {
-        throw new SampaiError("BAD_TRANSACTION", "This transaction was changed. The sponsor will not sign it.");
-      }
-      // The server lost track of this payment, for example after a restart. It may still arrive.
+    const hash = hashOf(transaction);
+    const issued = getClaimDesk().findIssued(hash);
+    if (!issued) {
+      if (await isConfirmed(horizon, hash)) return hash;
+      // We never handed this out, or we lost track of it after a restart. In that case it may still arrive.
       throw new SampaiError("PENDING", "We are still checking this payment. Please try again in two minutes.", true);
     }
     await assertSponsorReady();
-
-    transaction.sign(channels.find((key) => key.publicKey() === channel)!);
-    const hash = await submitAndConfirm(horizon, transaction);
-    desk.close(lease!.key);
-    return hash;
+    return submitIssued(issued, transaction, [channels.find((key) => key.publicKey() === channel)!]);
   });

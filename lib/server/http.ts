@@ -21,6 +21,7 @@ export async function readFields<Name extends string>(request: Request, ...names
 
 const STATUS: Record<string, number> = {
   RATE_LIMITED: 429,
+  STALE: 409,
   GONE: 410,
   WRONG_WALLET: 403,
   NETWORK: 502,

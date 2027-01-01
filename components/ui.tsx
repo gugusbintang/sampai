@@ -6,6 +6,9 @@ import { explorerTxUrl, SampaiError } from "@/lib/sampai";
 export const messageOf = (error: unknown) =>
   error instanceof SampaiError ? error.message : "Something went wrong. Please try again.";
 
+/** True if another transaction took our place. Nothing was paid, and the user has to sign a new one. */
+export const isStale = (error: unknown) => error instanceof SampaiError && error.code === "STALE";
+
 export const shortAddress = (address: string) => `${address.slice(0, 6)}…${address.slice(-6)}`;
 
 export const formatDate = (time: number) =>
@@ -23,23 +26,23 @@ export const TransactionLink = ({ hash, label = "View transaction" }: { hash: st
   </a>
 );
 
-export function CopyLink({ path }: { path: string }) {
-  const [label, setLabel] = useState("Copy link");
+export function CopyLink({ path, label = "Claim link" }: { path: string; label?: string }) {
+  const [buttonText, setButtonText] = useState("Copy link");
   const url = `${window.location.origin}${path}`;
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(url);
-      setLabel("Copied");
+      setButtonText("Copied");
     } catch {
-      setLabel("Select the link and copy it");
+      setButtonText("Select the link and copy it");
     }
-    setTimeout(() => setLabel("Copy link"), 2500);
+    setTimeout(() => setButtonText("Copy link"), 2500);
   };
   return (
     <div className="copy">
-      <input readOnly value={url} aria-label="Claim link" onFocus={(event) => event.target.select()} />
+      <input readOnly value={url} aria-label={label} onFocus={(event) => event.target.select()} />
       <button type="button" className="secondary" onClick={copy}>
-        {label}
+        {buttonText}
       </button>
     </div>
   );

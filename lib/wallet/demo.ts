@@ -37,10 +37,8 @@ export function createDemoRecipient(): Wallet {
   return toWallet(keypair);
 }
 
-export const hasDemoRecipient = (address: string) => loadDemoRecipient(address)?.address === address;
-
-/** The demo recipient with this address, or else the newest one. */
-export function loadDemoRecipient(address: string): Wallet | null {
+/** The demo recipient with this address, or the newest one if no address is given. */
+export function loadDemoRecipient(address?: string): Wallet | null {
   const wallets = recipientSecrets().map((secret) => toWallet(Keypair.fromSecret(secret)));
-  return wallets.find((wallet) => wallet.address === address) ?? wallets.at(-1) ?? null;
+  return (address ? wallets.find((wallet) => wallet.address === address) : wallets.at(-1)) ?? null;
 }

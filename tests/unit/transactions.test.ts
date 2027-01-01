@@ -1,6 +1,8 @@
-import { Account, Asset, Keypair, Operation, Transaction, TransactionBuilder } from "@stellar/stellar-sdk";
+import { Account, Asset, Keypair, MuxedAccount, Operation, Transaction, TransactionBuilder } from "@stellar/stellar-sdk";
 import { describe, expect, test } from "vitest";
 import {
+  assertClaimIsExpected,
+  assertSendOnIsExpected,
   assertValidAmount,
   buildClaim,
   buildReclaim,
@@ -212,6 +214,60 @@ describe("C.2 verifySendOn", () => {
     expect(() => verify(sendOn([payment({ source: channel.publicKey() })]))).toThrow(/not signed/);
     expect(() => verify(sendOn([payment({ source: undefined })]))).toThrow(/not a payment/);
     expect(() => verify(sendOn([payment({ source: stranger.publicKey() })]))).toThrow(/not signed/);
+  });
+});
+
+describe("R2: the browser checks a transaction before its owner signs", () => {
+  const [me, channelKey] = [recipient.publicKey(), channel.publicKey()];
+  const seen = { recipient: me, balanceId };
+  const payment = { from: me, to: sender.publicKey(), amount: "1.50" };
+  const sendOn = (overrides = {}) =>
+    buildSendOn({ ...payment, channel: new Account(channelKey, "7"), maxTime: expiresAt(), ...overrides });
+  /** Copies a transaction and adds a payment from the user, as a hacked server would. */
+  const withTheft = (original: Transaction) => {
+    const copy = TransactionBuilder.cloneFrom(original);
+    return copy
+      .addOperation(Operation.payment({ source: me, destination: stranger.publicKey(), asset: USDC, amount: "9" }))
+      .build();
+  };
+  const mismatch = /doesn't match your payment. Nothing was signed/;
+
+  test.each([
+    ["a new account", {}],
+    ["an account without USDC", { needsAccount: false }],
+    ["a ready account", { needsAccount: false, needsTrustline: false }],
+    ["a device clock that is 50 seconds behind", { maxTime: expiresAt() + 50 }],
+  ])("accepts our own claim for %s", (_name, overrides) => {
+    expect(() => assertClaimIsExpected(buildClaim(claimParams(overrides)), seen)).not.toThrow();
+  });
+
+  test.each([
+    ["an added operation", () => withTheft(buildClaim(claimParams()))],
+    ["another payment", () => buildClaim(claimParams({ balanceId: "00000000" + "cd".repeat(32) }))],
+    ["another recipient", () => buildClaim(claimParams({ recipient: stranger.publicKey() }))],
+    ["the user paying the fee", () => buildClaim(claimParams({ channel: new Account(me, "7") }))],
+    ["the user as sponsor", () => buildClaim(claimParams({ sponsor: me }))],
+    ["the user as sponsor, hidden in a muxed address", () =>
+      buildClaim(claimParams({ sponsor: new MuxedAccount(new Account(me, "0"), "1").accountId() }))],
+    ["a long lifetime", () => buildClaim(claimParams({ maxTime: expiresAt() + 300 }))],
+    ["no time limit", () => buildClaim(claimParams({ maxTime: 0 }))],
+  ])("refuses a claim with %s", (_name, build) => {
+    expect(() => assertClaimIsExpected(build(), seen)).toThrow(mismatch);
+  });
+
+  test("accepts our own payment, however the amount is written", () => {
+    expect(() => assertSendOnIsExpected(sendOn(), payment)).not.toThrow();
+    expect(() => assertSendOnIsExpected(sendOn({ amount: "1.5" }), payment)).not.toThrow();
+  });
+
+  test.each([
+    ["an added operation", () => withTheft(sendOn())],
+    ["another destination", () => sendOn({ to: stranger.publicKey() })],
+    ["another amount", () => sendOn({ amount: "15" })],
+    ["the user paying the fee", () => sendOn({ channel: new Account(me, "7") })],
+    ["no time limit", () => sendOn({ maxTime: 0 })],
+  ])("refuses a payment with %s", (_name, build) => {
+    expect(() => assertSendOnIsExpected(build(), payment)).toThrow(mismatch);
   });
 });
 

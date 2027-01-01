@@ -8,10 +8,20 @@ function unwrap<Result extends { error?: { message: string } }>(result: Result):
   return result;
 }
 
+export const NO_VARIAL_ON_PHONE =
+  "Varial's extension doesn't work in this phone browser. Open this link on a computer with Varial.";
+
+const isPhone = () => /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+
+export const isPhoneWithoutVarial = async () => isPhone() && !(await isConnected()).isConnected;
+
 /** Varial is the current name of the Freighter browser extension. */
 export async function connectVarial(): Promise<Wallet> {
   if (!(await isConnected()).isConnected) {
-    throw new SampaiError("NO_WALLET", "Varial was not found. Install the extension or use a demo wallet.");
+    throw new SampaiError(
+      "NO_WALLET",
+      isPhone() ? NO_VARIAL_ON_PHONE : "Varial was not found. Install the extension or use a demo wallet.",
+    );
   }
   const { address } = unwrap(await requestAccess());
   const { networkPassphrase } = unwrap(await getNetworkDetails());

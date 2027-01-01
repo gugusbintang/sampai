@@ -3,15 +3,12 @@ import { expect, test } from "vitest";
 import { POST as build } from "@/app/api/send/build/route";
 import { POST as submit } from "@/app/api/send/submit/route";
 import { NETWORK_PASSPHRASE, USDC } from "@/lib/sampai";
-import { getClaimDesk } from "@/lib/server/channels";
+import { useChannels } from "./useChannels";
 import { balances, claim, newClaimedRecipient, newSender } from "@/scripts/flows";
 
 /** Needs the .env made by `npm run setup`. */
 process.loadEnvFile(".env");
-process.env.CLAIMS_PER_HOUR = "5";
-
-/** Test files run side by side with the same channels. This one leaves the first four to the server tests. */
-for (let index = 0; index < 4; index++) getClaimDesk().open("reserved", `reserved-${index}`, Infinity);
+useChannels(5, 9, 5);
 
 const post = async (route: (request: Request) => Promise<Response>, body: object, ip: string) => {
   const headers = { "x-forwarded-for": ip };
@@ -60,21 +57,22 @@ test("T11 + T13: 0 XLM sends USDC on, and a repeated request pays only once", as
   }
 });
 
-test("T12 + T13: edited transactions, unready targets and a used-up limit are refused", async () => {
+test.concurrent("T12 + T13: edited transactions, unready targets and a used-up limit are refused", async () => {
   const { recipient, from, to } = await setUp();
   const other = (await newSender()).publicKey();
   const payment = (overrides = {}) =>
     Operation.payment({ source: from, destination: to, asset: USDC, amount: "1", ...overrides });
+  // The first two look like payments we could have made, but we never handed them out.
   const edits = {
-    amount: [payment({ amount: "2" })],
-    destination: [payment({ destination: other })],
-    asset: [payment({ asset: Asset.native() })],
-    "added operation": [payment(), payment()],
+    amount: { operations: [payment({ amount: "2" })], code: "PENDING" },
+    destination: { operations: [payment({ destination: other })], code: "PENDING" },
+    asset: { operations: [payment({ asset: Asset.native() })], code: "BAD_TRANSACTION" },
+    "added operation": { operations: [payment(), payment()], code: "BAD_TRANSACTION" },
   };
 
   const built = await post(build, { from, to, amount: "1" }, "t12");
   const original = new Transaction(built.body.xdr, NETWORK_PASSPHRASE);
-  for (const [name, operations] of Object.entries(edits)) {
+  for (const [name, { operations, code }] of Object.entries(edits)) {
     const source = new Account(original.source, (BigInt(original.sequence) - 1n).toString());
     const maxTime = original.timeBounds!.maxTime;
     const builder = new TransactionBuilder(source, {
@@ -84,7 +82,7 @@ test("T12 + T13: edited transactions, unready targets and a used-up limit are re
     });
     operations.forEach((operation) => builder.addOperation(operation));
     const refused = await post(submit, { xdr: sign(builder.build(), recipient) }, "t12");
-    expect(refused, name).toMatchObject({ status: 400, body: { code: "BAD_TRANSACTION" } });
+    expect(refused, name).toMatchObject({ body: { code } });
   }
 
   const unready = await post(build, { from, to: Keypair.random().publicKey(), amount: "1" }, "t12");
@@ -99,4 +97,16 @@ test("T12 + T13: edited transactions, unready targets and a used-up limit are re
   }
   expect((await post(build, { from, to, amount: "1" }, "t12")).status).toBe(429);
   expect((await balances(from)).usdc).toBe("5.0000000");
+});
+
+test.concurrent("R1: ten unsigned requests from two IPs do not block a third person", async () => {
+  const { recipient, from, to } = await setUp();
+  for (const ip of ["r1-first", "r1-second"]) {
+    const unsigned = await Promise.all(Array.from({ length: 5 }, () => post(build, { from, to, amount: "1" }, ip)));
+    expect(unsigned.map((response) => response.status)).toEqual([200, 200, 200, 200, 200]);
+  }
+  const built = await post(build, { from, to, amount: "1" }, "r1-third");
+  const xdr = sign(new Transaction(built.body.xdr, NETWORK_PASSPHRASE), recipient);
+  expect((await post(submit, { xdr }, "r1-third")).status).toBe(200);
+  expect((await balances(from)).usdc).toBe("4.0000000");
 });

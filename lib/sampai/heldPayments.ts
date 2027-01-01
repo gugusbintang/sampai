@@ -57,10 +57,32 @@ export async function getPastPayment(server: Horizon.Server, balanceId: string):
   return recipient ? { sender, recipient, claimedByRecipient: taken.claimant === recipient } : null;
 }
 
+/** The most records Horizon returns at once. */
+const PAGE_SIZE = 200;
+
+export type IncomingPayments = {
+  payments: HeldPayment[];
+  /** True if there may be older payments that were not checked. */
+  isCutOff: boolean;
+};
+
+/** Payments waiting for this address, newest first. It works before the account exists. */
+export async function listIncomingPayments(server: Horizon.Server, address: string): Promise<IncomingPayments> {
+  const page = await readOrNull(() =>
+    server.claimableBalances().claimant(address).asset(USDC).order("desc").limit(PAGE_SIZE).call(),
+  );
+  const records = page?.records ?? [];
+  const payments = records
+    .map(parseHeldPayment)
+    .filter((payment) => payment !== null)
+    .filter((payment) => payment.recipient === address);
+  return { payments, isCutOff: records.length === PAGE_SIZE };
+}
+
 /** The sender's payments that nobody has claimed yet, newest first (up to 200). */
 export async function listHeldPayments(server: Horizon.Server, sender: string): Promise<HeldPayment[]> {
   const page = await readOrNull(() =>
-    server.claimableBalances().sponsor(sender).order("desc").limit(200).call(),
+    server.claimableBalances().sponsor(sender).order("desc").limit(PAGE_SIZE).call(),
   );
   return (page?.records ?? []).map(parseHeldPayment).filter((payment) => payment !== null);
 }

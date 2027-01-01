@@ -1,40 +1,42 @@
 "use client";
 
-import { Transaction } from "@stellar/stellar-sdk";
 import { useState, type FormEvent } from "react";
-import { NETWORK_PASSPHRASE, SampaiError } from "@/lib/sampai";
+import { assertSendOnIsExpected, parseTransaction, SampaiError } from "@/lib/sampai";
 import type { Wallet } from "@/lib/wallet/types";
 import { post } from "./api";
-import { messageOf, Notice, TransactionLink } from "./ui";
+import { isStale, messageOf, Notice, TransactionLink } from "./ui";
 
 /** After these errors the payment may still have gone through, so we must not build a new one. */
 const UNCERTAIN = ["NETWORK", "PENDING", "UNKNOWN_RESULT", "INTERNAL"];
 
 type Props = {
   wallet: Wallet;
-  defaultTo: string;
+  defaultTo?: string;
   /** Called before the result is shown, so the balance on the page is already up to date. */
   onSent: () => Promise<void>;
 };
 
-export function SendOn({ wallet, defaultTo, onSent }: Props) {
+export function SendOn({ wallet, defaultTo = "", onSent }: Props) {
   const [to, setTo] = useState(defaultTo);
   const [amount, setAmount] = useState("1");
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState("");
+  const [error, setError] = useState<unknown>(null);
   /** Signed, but we do not know yet whether it arrived. */
   const [unsettledXdr, setUnsettledXdr] = useState("");
   const [result, setResult] = useState<{ hash: string; amount: string } | null>(null);
 
   const buildAndSign = async () => {
-    const { xdr } = await post("/api/send/build", { from: wallet.address, to: to.trim(), amount: amount.trim() });
-    return (await wallet.sign(new Transaction(xdr, NETWORK_PASSPHRASE))).toXDR();
+    const payment = { from: wallet.address, to: to.trim(), amount: amount.trim() };
+    const { xdr } = await post("/api/send/build", payment);
+    const transaction = parseTransaction(xdr);
+    assertSendOnIsExpected(transaction, payment);
+    return (await wallet.sign(transaction)).toXDR();
   };
 
   const send = async (event: FormEvent) => {
     event.preventDefault();
     setBusy(true);
-    setMessage("");
+    setError(null);
     try {
       const xdr = unsettledXdr || (await buildAndSign());
       setUnsettledXdr(xdr);
@@ -42,9 +44,9 @@ export function SendOn({ wallet, defaultTo, onSent }: Props) {
       setUnsettledXdr("");
       await onSent();
       setResult({ hash, amount: amount.trim() });
-    } catch (error) {
-      if (!(error instanceof SampaiError && UNCERTAIN.includes(error.code))) setUnsettledXdr("");
-      setMessage(messageOf(error));
+    } catch (failure) {
+      if (!(failure instanceof SampaiError && UNCERTAIN.includes(failure.code))) setUnsettledXdr("");
+      setError(failure);
     } finally {
       setBusy(false);
     }
@@ -62,7 +64,8 @@ export function SendOn({ wallet, defaultTo, onSent }: Props) {
     );
   }
   const locked = busy || unsettledXdr !== "";
-  const idleLabel = unsettledXdr ? "Check this payment again" : "Sign and send";
+  const signLabel = isStale(error) ? "Sign again" : "Sign and send";
+  const idleLabel = unsettledXdr ? "Check this payment again" : signLabel;
   return (
     <form onSubmit={send}>
       <h2>Send some on. Still no XLM needed.</h2>
@@ -77,7 +80,7 @@ export function SendOn({ wallet, defaultTo, onSent }: Props) {
           required
         />
       </label>
-      <p className="hint">Filled in with the person who paid you. You can change it.</p>
+      {defaultTo && <p className="hint">Filled in with the person who paid you. You can change it.</p>}
       <label>
         Amount in USDC
         <input
@@ -89,7 +92,7 @@ export function SendOn({ wallet, defaultTo, onSent }: Props) {
         />
       </label>
       <button disabled={busy}>{busy ? "Sending…" : idleLabel}</button>
-      {message && <Notice tone="error">{message}</Notice>}
+      {error !== null && <Notice tone="error">{messageOf(error)}</Notice>}
     </form>
   );
 }

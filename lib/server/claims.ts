@@ -1,18 +1,17 @@
 import {
   buildClaim,
-  expiresAt,
   getHeldPayment,
+  hashOf,
   horizon,
-  loadSource,
   MIN_AMOUNT,
   resolve,
   SampaiError,
-  submitAndConfirm,
   toStroops,
   verifyClaim,
 } from "@/lib/sampai";
-import { channelKeypairs, getClaimDesk, getSponsor, LEASE_MARGIN_MS } from "./channels";
+import { channelKeypairs, getClaimDesk, getSponsor } from "./channels";
 import { assertSponsorReady } from "./funds";
+import { issue, submitIssued } from "./issue";
 import { unlessConfirmed } from "./settled";
 
 async function getPaymentFor(balanceId: string, recipient: string) {
@@ -32,17 +31,17 @@ export async function prepareClaim(ip: string, balanceId: string, recipient: str
   const [resolution] = await Promise.all([resolve(horizon, recipient, payment.amount), assertSponsorReady()]);
   if (resolution.status === "UNSUPPORTED") throw new SampaiError("UNSUPPORTED", resolution.reason);
 
-  const maxTime = expiresAt();
-  const channel = getClaimDesk().open(ip, balanceId, maxTime * 1000 + LEASE_MARGIN_MS);
-  return buildClaim({
-    channel: await loadSource(horizon, channel),
-    sponsor: getSponsor().publicKey(),
-    recipient,
-    balanceId,
-    needsAccount: resolution.status === "NO_ACCOUNT",
-    needsTrustline: resolution.status !== "READY",
-    maxTime,
-  }).toXDR();
+  return issue(ip, balanceId, (channel, maxTime) =>
+    buildClaim({
+      channel,
+      sponsor: getSponsor().publicKey(),
+      recipient,
+      balanceId,
+      needsAccount: resolution.status === "NO_ACCOUNT",
+      needsTrustline: resolution.status !== "READY",
+      maxTime,
+    }),
+  );
 }
 
 export const submitClaim = (xdr: string): Promise<string> =>
@@ -50,17 +49,11 @@ export const submitClaim = (xdr: string): Promise<string> =>
     const sponsor = getSponsor();
     const channels = channelKeypairs(sponsor);
     const claim = verifyClaim(xdr, sponsor.publicKey(), channels.map((key) => key.publicKey()));
-    const { transaction, balanceId } = claim;
-
-    await getPaymentFor(balanceId, claim.recipient);
-    if (!getClaimDesk().holds(balanceId, claim.channel)) {
-      throw new SampaiError("EXPIRED", "This claim expired. Please try again.", true);
-    }
+    await getPaymentFor(claim.balanceId, claim.recipient);
+    const issued = getClaimDesk().findIssued(hashOf(claim.transaction));
+    if (!issued) throw new SampaiError("EXPIRED", "This claim expired. Please try again.", true);
     await assertSponsorReady();
 
-    transaction.sign(channels.find((key) => key.publicKey() === claim.channel)!);
-    if (claim.needsTrustline) transaction.sign(sponsor);
-    const hash = await submitAndConfirm(horizon, transaction);
-    getClaimDesk().close(balanceId);
-    return hash;
+    const channel = channels.find((key) => key.publicKey() === claim.channel)!;
+    return submitIssued(issued, claim.transaction, claim.needsTrustline ? [channel, sponsor] : [channel]);
   });

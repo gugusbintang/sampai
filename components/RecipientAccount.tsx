@@ -14,8 +14,8 @@ async function readBalances(address: string): Promise<Balances | null> {
   return { usdc: formatAmount(findUsdcTrustline(account)?.balance ?? "0"), xlm: formatAmount(xlm) };
 }
 
-/** What a recipient has after claiming, and the form to send it on. The balance is shown only once. */
-export function RecipientAccount({ wallet, payer }: { wallet: Wallet; payer: string }) {
+/** What a recipient has, and the form to send it on. `payer` fills in the form if we know who paid. */
+export function RecipientAccount({ wallet, payer }: { wallet: Wallet; payer?: string }) {
   const [balances, setBalances] = useState<Balances | null>(null);
   const [status, setStatus] = useState("Reading your balance…");
 

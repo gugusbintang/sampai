@@ -97,3 +97,62 @@ export function verifySendOn(xdr: string, channels: readonly string[]): Verified
   const rebuilt = buildSendOn({ from: source!, to: destination, amount, ...readEnvelope(submitted, channels) });
   return { transaction: acceptIfIdentical(submitted, rebuilt, source!), channel: submitted.source };
 }
+
+/** Allows for a device clock that runs up to a minute behind. */
+const MAX_CLOCK_SKEW_SECONDS = 60;
+
+/**
+ * Checks a transaction from the server before its owner signs it, so a hacked server cannot slip in
+ * something else. `rebuild` makes the same transaction from what the owner sees on the screen.
+ */
+function assertExpected(
+  submitted: Transaction,
+  owner: string,
+  rebuild: (channel: Account, maxTime: number) => Transaction,
+): void {
+  const maxTime = maxTimeOf(submitted);
+  const latest = Math.floor(Date.now() / 1000) + TX_LIFETIME_SECONDS + MAX_CLOCK_SKEW_SECONDS;
+  let isExpected = false;
+  try {
+    const channel = new Account(submitted.source, (BigInt(submitted.sequence) - 1n).toString());
+    isExpected =
+      submitted.source !== owner &&
+      maxTime > 0 &&
+      maxTime <= latest &&
+      hashOf(submitted) === hashOf(rebuild(channel, maxTime));
+  } catch {
+    // Values that our own builder does not accept cannot come from our own server.
+  }
+  if (!isExpected) {
+    throw new SampaiError("MISMATCH", "This request doesn't match your payment. Nothing was signed.");
+  }
+}
+
+export function assertClaimIsExpected(
+  submitted: Transaction,
+  { recipient, balanceId }: { recipient: string; balanceId: string },
+): void {
+  const has = (type: string) => submitted.operations.some((operation) => operation.type === type);
+  assertExpected(submitted, recipient, (channel, maxTime) => {
+    const needsTrustline = has("changeTrust");
+    const sponsor = needsTrustline ? (submitted.operations[0].source ?? "") : channel.accountId();
+    // A muxed address (M...) could hide that the recipient is paying for their own account.
+    if (sponsor === recipient || !StrKey.isValidEd25519PublicKey(sponsor)) throw reject("Unexpected sponsor.");
+    return buildClaim({
+      channel,
+      sponsor,
+      recipient,
+      balanceId,
+      needsAccount: has("createAccount"),
+      needsTrustline,
+      maxTime,
+    });
+  });
+}
+
+export function assertSendOnIsExpected(
+  submitted: Transaction,
+  payment: { from: string; to: string; amount: string },
+): void {
+  assertExpected(submitted, payment.from, (channel, maxTime) => buildSendOn({ channel, ...payment, maxTime }));
+}

@@ -4,10 +4,12 @@ import { POST as build } from "@/app/api/claim/build/route";
 import { POST as submit } from "@/app/api/claim/submit/route";
 import { GET as health } from "@/app/api/health/route";
 import { buildReclaim, horizon, loadSource, NETWORK_PASSPHRASE } from "@/lib/sampai";
+import { useChannels } from "./useChannels";
 import { balances, newSender, send, signAndSubmit, wait } from "@/scripts/flows";
 
 /** Needs the .env made by `npm run setup`. */
 process.loadEnvFile(".env");
+useChannels(0, 5);
 
 const post = async (route: (request: Request) => Promise<Response>, body: object, ip = "test") => {
   const request = new Request("http://test", {
