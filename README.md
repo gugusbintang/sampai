@@ -12,35 +12,35 @@ They need no XLM, and there is no smart contract. "Sampai" is Indonesian for "ar
 
 | | Short answer | See for yourself |
 | --- | --- | --- |
-| The problem | USDC sent to a Stellar address that isn't ready fails | [Sari's story](#why-saris-money-got-stuck) |
+| The problem | USDC sent to a Stellar address that isn't ready fails | [A common example](#when-a-payment-has-nowhere-to-land) |
 | What Sampai does | The payment waits on the ledger, and the recipient collects it with one signature | [Payment held](https://stellar.expert/explorer/testnet/tx/73429878494ab554513ffd4d695a0e449dfa23a2fe52f07a10ca6eda35013a6b), [claimed](https://stellar.expert/explorer/testnet/tx/d3a82c36f5ce18113cc823a831717ba3a8f91b46b72f6e3d36e676b1a37fc642) |
 | What it costs the recipient | 0 XLM, also when they send the USDC on | [Sent on with 0 XLM](https://stellar.expert/explorer/testnet/tx/831c8262a96e5b2457577d37f057d02268840fbb406bc6f3712ef21364997737) |
 | If nobody claims it | The sender takes the full amount back after 7 days | [Returned to sender](https://stellar.expert/explorer/testnet/tx/71046f41ffc8cf9fa19ec57fbbc45adca9827d5bb52cb06085f4638390855dc6) |
 | Why it stands out | New account, USDC and claim in **one transaction** | [`buildClaim`](lib/sampai/transactions.ts) |
 | Who it is for | Developers of payout apps and wallets. This is an assumption: **we have interviewed 0 people so far** | |
 
-## Why Sari's money got stuck
+## When a payment has nowhere to land
 
-*Sari is an example, not a real customer.*
+A freelancer finishes a job for a client in another country. The client pays **50 USDC** through a payout app. The freelancer makes a Stellar wallet, copies the address and sends it to the app.
 
-Sari designs logos in Bandung. A client abroad pays her **50 USDC** through a payout app. She makes a Stellar wallet, copies her address and sends it to the app.
+The payment fails. The address is only a key: on Stellar, an account does not exist until someone puts XLM in it. The freelancer must also turn on USDC (a "trustline"), and that locks more XLM.
 
-The payment fails. Her address is only a key: on Stellar, an account does not exist until someone puts XLM in it. She must also turn on USDC (a "trustline"), and that locks more XLM.
+So to receive dollars, they must first buy a coin they may never have heard of. The app's support team now has to explain this, and the client's money is stuck.
 
-So to receive dollars, Sari must first buy a coin she has never heard of. The app's support team now has to explain this to her, and the client's money is stuck.
+It is the same for anyone paid at a new address: a remote worker, a seller, a grant winner or a relative abroad.
 
-## How Sari gets paid
+## How the money gets there
 
-**The payment never fails. It waits, and Sari only signs.**
+**The payment doesn't fail. It waits, and the recipient only signs.**
 
-1. The app asks Sampai about Sari's address. The answer: this account doesn't exist yet.
-2. The client sends 50 USDC anyway. It waits on the Stellar ledger, and only Sari or the client can move it. Sampai cannot.
-3. Sari opens the claim link and signs once. In one transaction her account is created, USDC is turned on and the 50 USDC arrives. Our sponsor locks the XLM for her.
-4. She loses the link? She connects her wallet on the **Receive** page, and the payment is there.
-5. She sends 10 USDC on to a friend who can already receive it, still with 0 XLM.
-6. If she never claims, the client takes the 50 USDC back after 7 days.
+1. The app asks Sampai about the address. The answer: this account doesn't exist yet.
+2. The client sends 50 USDC anyway. It waits on the Stellar ledger, and only the recipient or the client can move it. Sampai cannot.
+3. The recipient opens the claim link and signs once. In one transaction their account is created, USDC is turned on and the 50 USDC arrives. Our sponsor locks the XLM for them.
+4. If they lose the link, they connect their wallet on the **Receive** page, and the payment is there.
+5. They can send USDC on to anyone who can already receive it, still with 0 XLM.
+6. If they never claim, the client can take the 50 USDC back after 7 days.
 
-If her address had been ready from the start, the USDC would have arrived at once.
+If the address had been ready from the start, the USDC would have arrived at once.
 
 ## Why choose Sampai
 
