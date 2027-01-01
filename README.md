@@ -6,20 +6,20 @@ They need no XLM, and there is no smart contract. "Sampai" is Indonesian for "ar
 
 > **This is a pilot on Stellar testnet.** It uses test money only and is not ready for real money.
 
-**Try it:** [run it on your computer](#run-it) · **Proof:** [real testnet transactions](EVIDENCE.md) · **Use it in your app:** [example code](#use-it-in-your-app) · **Next:** [backlog](BACKLOG.md)
+**Try it:** [start it on your computer](#start-it-on-your-computer) · **Proof:** [real testnet transactions](EVIDENCE.md) · **Add it to your product:** [example code](#add-it-to-your-product) · **Next:** [backlog](BACKLOG.md)
 
-## At a glance
+## Sampai in one minute
 
-| | In one line | Proof |
+| | Short answer | See for yourself |
 | --- | --- | --- |
-| The problem | USDC sent to a Stellar address that isn't ready fails | [The story](#the-problem-as-a-story) |
+| The problem | USDC sent to a Stellar address that isn't ready fails | [Sari's story](#why-saris-money-got-stuck) |
 | What Sampai does | The payment waits on the ledger, and the recipient collects it with one signature | [Payment held](https://stellar.expert/explorer/testnet/tx/73429878494ab554513ffd4d695a0e449dfa23a2fe52f07a10ca6eda35013a6b), [claimed](https://stellar.expert/explorer/testnet/tx/d3a82c36f5ce18113cc823a831717ba3a8f91b46b72f6e3d36e676b1a37fc642) |
 | What it costs the recipient | 0 XLM, also when they send the USDC on | [Sent on with 0 XLM](https://stellar.expert/explorer/testnet/tx/831c8262a96e5b2457577d37f057d02268840fbb406bc6f3712ef21364997737) |
 | If nobody claims it | The sender takes the full amount back after 7 days | [Returned to sender](https://stellar.expert/explorer/testnet/tx/71046f41ffc8cf9fa19ec57fbbc45adca9827d5bb52cb06085f4638390855dc6) |
-| What makes it different | New account, USDC and claim in **one transaction** | [`buildClaim`](lib/sampai/transactions.ts) |
+| Why it stands out | New account, USDC and claim in **one transaction** | [`buildClaim`](lib/sampai/transactions.ts) |
 | Who it is for | Developers of payout apps and wallets. This is an assumption: **we have interviewed 0 people so far** | |
 
-## The problem, as a story
+## Why Sari's money got stuck
 
 *Sari is an example, not a real customer.*
 
@@ -29,7 +29,7 @@ The payment fails. Her address is only a key: on Stellar, an account does not ex
 
 So to receive dollars, Sari must first buy a coin she has never heard of. The app's support team now has to explain this to her, and the client's money is stuck.
 
-## The solution
+## How Sari gets paid
 
 **The payment never fails. It waits, and Sari only signs.**
 
@@ -42,7 +42,7 @@ So to receive dollars, Sari must first buy a coin she has never heard of. The ap
 
 If her address had been ready from the start, the USDC would have arrived at once.
 
-## What makes it different
+## Why choose Sampai
 
 **Account, trustline and claim in one transaction, from code small enough to read in one sitting.**
 
@@ -51,9 +51,9 @@ If her address had been ready from the start, the USDC would have arrived at onc
 - **No smart contract.** The USDC waits in Stellar's own claimable balance.
 - **Both sides check.** Your app rebuilds each claim and send-on from what the user sees, and refuses to sign if anything differs. The sponsor does the same before it adds its signature.
 
-This lead is narrow, and others could copy it. See [Similar projects](#similar-projects).
+This lead is narrow, and others could copy it. See [Other options](#other-options).
 
-## How it works
+## Under the hood
 
 **Two built-in Stellar features: claimable balances hold the money, and sponsored reserves pay for the account.**
 
@@ -65,16 +65,16 @@ Browser                       Server                         Stellar testnet
                    ---> check, add our signature ------------> Horizon
 ```
 
-### The actors
+### Who does what
 
-| Actor | Role |
+| Who | Their part |
 | --- | --- |
 | **Sender** | Pays USDC, and can take it back if nobody claims it |
 | **Recipient** | Signs once to claim. Needs only a key |
 | **Sponsor** | Our server. Locks XLM for the recipient and pays the network fee. Never holds or supplies the USDC |
 | **Helper accounts** | Ten accounts of the sponsor that submit transactions, so several people can finish at once |
 
-### What happens to each address
+### Where each payment goes
 
 | Recipient | What Sampai does |
 | --- | --- |
@@ -101,7 +101,7 @@ Browser                       Server                         Stellar testnet
 
 If the connection drops, the app sends the same signed payment again and gets the first result, so nobody pays twice.
 
-## Run it
+## Start it on your computer
 
 You need [Node.js](https://nodejs.org) 22.12 or newer and an internet connection. You do not need a wallet, Rust, Docker or a database.
 
@@ -124,7 +124,7 @@ Open <http://localhost:3000> and play both people:
 
 To see a refund without waiting 7 days, stop the app, set `NEXT_PUBLIC_RECLAIM_SECONDS=20` in `.env`, and run `npm run demo` again. Send a payment, do not claim it, and open **Sent payments**.
 
-## Use it in your app
+## Add it to your product
 
 **Copy [`lib/sampai`](lib/sampai) into your project. It needs only `@stellar/stellar-sdk`.** It is not an npm package yet.
 
@@ -181,7 +181,7 @@ scripts/      setup and evidence
 tests/        unit, testnet and browser tests
 ```
 
-## What we tested
+## Checks you can repeat
 
 | Command | What it checks |
 | --- | --- |
@@ -203,7 +203,7 @@ Testnet's free faucet (Friendbot) is sometimes busy. If a test fails with "fauce
 - [ ] From the account that just claimed and has 0 XLM, send 1 USDC on. It must still have 0 XLM.
 - [ ] Connect a different account. The page must say "This payment is for a different address".
 
-## Known limits
+## What it cannot do yet
 
 | Limit | What it means for you |
 | --- | --- |
@@ -217,7 +217,7 @@ Testnet's free faucet (Friendbot) is sometimes busy. If a test fails with "fauce
 | Demo keys live in your browser | If you clear its data, unclaimed demo payments can only be taken back, and only if the sender key is still there |
 | `npm audit` reports issues in packages used by Stellar's own SDKs | They have to be fixed there |
 
-## Similar projects
+## Other options
 
 **If your recipient has no wallet at all, use Lumenia. If you need many assets or an npm package today, use Authline.**
 
@@ -242,7 +242,7 @@ Testnet's free faucet (Friendbot) is sometimes busy. If a test fails with "fauce
 
 This is based on their public documentation and code, read between 27 December 2026 and 1 January 2027. We did not run their apps.
 
-## Roadmap
+## What comes next
 
 **First we find out if anyone wants this. Then we build more.**
 
