@@ -1,25 +1,107 @@
 # Sampai
 
-Send USDC to a Stellar address that isn't ready to receive it.
+**For payout apps: your recipient signs once and gets USDC, even if their Stellar account doesn't exist yet.**
 
-A normal USDC payment on Stellar fails if the recipient has no account, or has not turned on USDC (a "trustline"). To fix that, the recipient must first get XLM. Sampai removes that step:
+They need no XLM, and there is no smart contract. "Sampai" is Indonesian for "arrived".
 
-- **The address is ready:** the USDC arrives at once.
-- **The address is not ready:** the USDC waits on the Stellar ledger. The recipient opens a link, signs once, and gets it. They need no XLM.
-- **After claiming:** the recipient can send USDC on to any address that is ready, still with 0 XLM.
-- **Nobody claims it:** the sender can take the full amount back after 7 days.
+> **This is a pilot on Stellar testnet.** It uses test money only and is not ready for real money.
 
-While the USDC waits, only the recipient and the sender can move it. Sampai cannot. "Sampai" is Indonesian for "arrived".
+**Try it:** [run it on your computer](#run-it) · **Proof:** [real testnet transactions](EVIDENCE.md) · **Use it in your app:** [example code](#use-it-in-your-app) · **Next:** [backlog](BACKLOG.md)
 
-> This is a pilot on **Stellar testnet**. It uses test money only and is not ready for mainnet.
+## At a glance
 
-## Who it is for
+| | In one line | Proof |
+| --- | --- | --- |
+| The problem | USDC sent to a Stellar address that isn't ready fails | [The story](#the-problem-as-a-story) |
+| What Sampai does | The payment waits on the ledger, and the recipient collects it with one signature | [Payment held](https://stellar.expert/explorer/testnet/tx/73429878494ab554513ffd4d695a0e449dfa23a2fe52f07a10ca6eda35013a6b), [claimed](https://stellar.expert/explorer/testnet/tx/d3a82c36f5ce18113cc823a831717ba3a8f91b46b72f6e3d36e676b1a37fc642) |
+| What it costs the recipient | 0 XLM, also when they send the USDC on | [Sent on with 0 XLM](https://stellar.expert/explorer/testnet/tx/831c8262a96e5b2457577d37f057d02268840fbb406bc6f3712ef21364997737) |
+| If nobody claims it | The sender takes the full amount back after 7 days | [Returned to sender](https://stellar.expert/explorer/testnet/tx/71046f41ffc8cf9fa19ec57fbbc45adca9827d5bb52cb06085f4638390855dc6) |
+| What makes it different | New account, USDC and claim in **one transaction** | [`buildClaim`](lib/sampai/transactions.ts) |
+| Who it is for | Developers of payout apps and wallets. This is an assumption: **we have interviewed 0 people so far** | |
 
-**Developers of wallets and payout apps who already have the recipient's `G...` address.** Their users are the senders and recipients. The payment logic is in [`lib/sampai`](lib/sampai), and the web app in this repo shows it working.
+## The problem, as a story
 
-This is an assumption. **We have interviewed 0 people so far.**
+*Sari is an example, not a real customer.*
 
-## How to run
+Sari designs logos in Bandung. A client abroad pays her **50 USDC** through a payout app. She makes a Stellar wallet, copies her address and sends it to the app.
+
+The payment fails. Her address is only a key: on Stellar, an account does not exist until someone puts XLM in it. She must also turn on USDC (a "trustline"), and that locks more XLM.
+
+So to receive dollars, Sari must first buy a coin she has never heard of. The app's support team now has to explain this to her, and the client's money is stuck.
+
+## The solution
+
+**The payment never fails. It waits, and Sari only signs.**
+
+1. The app asks Sampai about Sari's address. The answer: this account doesn't exist yet.
+2. The client sends 50 USDC anyway. It waits on the Stellar ledger, and only Sari or the client can move it. Sampai cannot.
+3. Sari opens the claim link and signs once. In one transaction her account is created, USDC is turned on and the 50 USDC arrives. Our sponsor locks the XLM for her.
+4. She loses the link? She connects her wallet on the **Receive** page, and the payment is there.
+5. She sends 10 USDC on to a friend who can already receive it, still with 0 XLM.
+6. If she never claims, the client takes the 50 USDC back after 7 days.
+
+If her address had been ready from the start, the USDC would have arrived at once.
+
+## What makes it different
+
+**Account, trustline and claim in one transaction, from code small enough to read in one sitting.**
+
+- **One signature from nothing.** The recipient can start with only a key pair.
+- **Money that can move again.** After claiming, they can send USDC on with 0 XLM.
+- **No smart contract.** The USDC waits in Stellar's own claimable balance.
+- **Both sides check.** Your app rebuilds each claim and send-on from what the user sees, and refuses to sign if anything differs. The sponsor does the same before it adds its signature.
+
+This lead is narrow, and others could copy it. See [Similar projects](#similar-projects).
+
+## How it works
+
+**Two built-in Stellar features: claimable balances hold the money, and sponsored reserves pay for the account.**
+
+```
+Browser                       Server                         Stellar testnet
+  send, take back  ------------------------------------------> Horizon
+  claim, send on  ---> build
+       check, sign <---
+                   ---> check, add our signature ------------> Horizon
+```
+
+### The actors
+
+| Actor | Role |
+| --- | --- |
+| **Sender** | Pays USDC, and can take it back if nobody claims it |
+| **Recipient** | Signs once to claim. Needs only a key |
+| **Sponsor** | Our server. Locks XLM for the recipient and pays the network fee. Never holds or supplies the USDC |
+| **Helper accounts** | Ten accounts of the sponsor that submit transactions, so several people can finish at once |
+
+### What happens to each address
+
+| Recipient | What Sampai does |
+| --- | --- |
+| Can receive this amount of USDC | Pays directly |
+| Account does not exist | Holds the USDC and gives you a claim link |
+| Account has not turned on USDC | Holds the USDC and gives you a claim link |
+| `C...` or `M...` address, memo required, frozen, or full | Refuses before you sign, and says why |
+
+### XLM locked while in use
+
+| Who | Amount | Until |
+| --- | --- | --- |
+| Sender | 1 XLM | The payment is claimed or taken back |
+| Sponsor, new account | 1.5 XLM | The account or trustline is closed |
+| Sponsor, trustline only | 0.5 XLM | The trustline is closed |
+
+### How the sponsor is protected
+
+- **It signs only what it could have built itself.** The server rebuilds the transaction and compares hashes. It also keeps a list of what it handed out and refuses anything else.
+- **Asking is free, signing counts.** A helper account is locked only while a signed transaction is being submitted. People who never sign cannot block others.
+- **Two people at the same moment:** one goes first. The other sees "Someone else went first. No money moved. Please sign again."
+- **Limits:** 30 requests per IP address per hour, 5 unfinished at a time, and at least 1 USDC.
+- **It stops when less than 50 XLM is available.** The USDC stays safe on the ledger.
+
+If the connection drops, the app sends the same signed payment again and gets the first result, so nobody pays twice.
+
+## Run it
 
 You need [Node.js](https://nodejs.org) 22.12 or newer and an internet connection. You do not need a wallet, Rust, Docker or a database.
 
@@ -31,25 +113,22 @@ npm run setup    # creates a testnet sponsor and saves its key in .env
 npm run demo     # builds and starts the app
 ```
 
-Open <http://localhost:3000>.
-
-## Try it in two minutes
+Open <http://localhost:3000> and play both people:
 
 1. Click **Create a demo sender**. It gets 25 test USDC in about 15 seconds.
 2. Click **Use a new, empty demo recipient**, then **Continue**. The screen says **Held until they claim**.
-3. Click **Sign and send**, then **Open the claim page**.
-4. Click **Use demo recipient**, then **Claim**. The recipient now has USDC and 0 XLM.
-5. Under **Send some on**, click **Sign and send**. The recipient pays the sender 1 USDC and still has 0 XLM.
-6. Reload the page. The balance and the form are still there.
-7. Go to **Send** and pay the same recipient again. This time the screen says **Arrives now**.
+3. Click **Sign and send**. Ignore the claim link, as if you had lost it.
+4. Open **Receive** and click **Use demo recipient**. The payment is there. Click **Claim**.
+5. Click **Use demo recipient** again, then **Claim 5 USDC**. The recipient now has USDC and 0 XLM.
+6. Under **Send some on**, click **Sign and send**. They pay 1 USDC and still have 0 XLM.
 
 To see a refund without waiting 7 days, stop the app, set `NEXT_PUBLIC_RECLAIM_SECONDS=20` in `.env`, and run `npm run demo` again. Send a payment, do not claim it, and open **Sent payments**.
 
-Real transactions from a test run are listed in [EVIDENCE.md](EVIDENCE.md). `npm run evidence` creates new ones. Stop the app first, because both use the same sponsor accounts.
-
 ## Use it in your app
 
-`lib/sampai` is a folder to copy into your project, not an npm package. It needs only `@stellar/stellar-sdk`. This example is [`examples/send.ts`](examples/send.ts). Run it on testnet with `npm run example`.
+**Copy [`lib/sampai`](lib/sampai) into your project. It needs only `@stellar/stellar-sdk`.** It is not an npm package yet.
+
+This is [`examples/send.ts`](examples/send.ts). Run it on testnet with `npm run example`.
 
 ```ts
 import { Keypair } from "@stellar/stellar-sdk";
@@ -77,52 +156,7 @@ console.log(route.status === "READY" ? "Arrived" : "Waiting to be claimed", hash
 if (route.status !== "READY") console.log("Claim path: /claim/" + transaction.getClaimableBalanceId(0));
 ```
 
-Claims also need a sponsor, because someone has to pay for the recipient's account. Copy `lib/server` too, or use it as a guide.
-
-## How it works
-
-| Recipient | What Sampai does |
-| --- | --- |
-| Has a USDC trustline with room | Pays directly |
-| Account does not exist | Holds the USDC and gives you a claim link |
-| Account has no USDC trustline | Holds the USDC and gives you a claim link |
-| `C...` or `M...` address, memo required, frozen, or full | Refuses before you sign, and says why |
-
-It uses two built-in Stellar features and no smart contract:
-
-- **Claimable balance:** holds the USDC. The recipient can claim at any time. The sender can take it back after the waiting time.
-- **Sponsored reserves:** in one transaction, the sponsor creates the recipient's account with 0 XLM, pays the reserve for the trustline, and the recipient claims.
-
-```
-Browser                       Server                         Stellar testnet
-  send, take back  ------------------------------------------> Horizon
-  claim, send on  ---> build, check, add our signature ------> Horizon
-```
-
-XLM locked while in use, measured on testnet:
-
-| Who | Amount | Until |
-| --- | --- | --- |
-| Sender | 1 XLM | The payment is claimed or taken back |
-| Sponsor, new account | 1.5 XLM | The account or trustline is closed |
-| Sponsor, trustline only | 0.5 XLM | The trustline is closed |
-
-### Sending on without XLM
-
-A payment on Stellar normally needs XLM for the network fee. Here, one of the sponsor's helper accounts submits the payment and pays the fee. The USDC comes from the recipient, who signs once. The sponsor never supplies USDC.
-
-If the connection drops, the app sends the same signed payment again. The server returns the first result, so nobody pays twice.
-
-### How the sponsor is protected
-
-- It signs only a transaction it could have built itself. The server rebuilds each claim or payment and compares hashes, so any changed operation, asset, recipient or fee is refused.
-- It checks the user's signature before it adds its own.
-- It allows 30 requests per IP address per hour, claims and payments together, with a minimum of 1 USDC. You can change this with `CLAIMS_PER_HOUR` in `.env`.
-- One IP address can have 5 unfinished requests at a time.
-- It stops when less than 50 XLM is available. The USDC stays safe on the ledger.
-- Ten helper accounts submit the transactions, so several people can use it at the same moment.
-
-### API
+Claims also need a sponsor, because someone has to pay for the recipient's account. Copy [`lib/server`](lib/server) too, or use it as a guide. Before your user signs something from the server, call `assertClaimIsExpected` or `assertSendOnIsExpected`.
 
 | Endpoint | Input | Output |
 | --- | --- | --- |
@@ -132,7 +166,7 @@ If the connection drops, the app sends the same signed payment again. The server
 | `POST /api/send/submit` | `xdr` signed by `from` | `hash` |
 | `GET /api/health` | none | `network`, `sponsorReady` |
 
-Errors return `code` and `message`.
+Errors return `code` and `message`. After `STALE` (HTTP 409), build a new transaction and ask the user to sign again.
 
 ### Folders
 
@@ -147,55 +181,57 @@ scripts/      setup and evidence
 tests/        unit, testnet and browser tests
 ```
 
-## Tests
+## What we tested
 
 | Command | What it checks |
 | --- | --- |
-| `npm test` | Logic and sponsor rules, without a network |
+| `npm test` | Logic and sponsor rules, without a network. Also runs on GitHub for every change to `main` |
 | `npm run test:testnet` | Real testnet transactions. Run `npm run setup` first |
 | `npm run test:e2e` | The full flow in a browser. Run `npx playwright install chromium` first |
+| `npm run evidence` | Makes new transactions for [EVIDENCE.md](EVIDENCE.md) |
 
-After `test:e2e`, start the app with `npm run demo`, not `next start`. The tests build a version with a 20-second waiting time.
+Stop the app before the last three, and run them one at a time. They use the same sponsor accounts. After `test:e2e`, start the app with `npm run demo`, not `next start`, because the tests build a version with a 20-second waiting time.
 
 Testnet's free faucet (Friendbot) is sometimes busy. If a test fails with "faucet is busy", run it once more.
 
-### Manual check with Varial (not done yet)
+### Not tested yet: the real Varial wallet
 
-[Varial](https://docs.varialwallet.com/) is the new name of the Freighter wallet. The connection is built, but **we have not tested it with the real extension**. To check it:
+[Varial](https://docs.varialwallet.com/) is the new name of the Freighter wallet. Our browser tests use a stand-in that answers like the extension. **Nobody has tried the real one yet.** The biggest open question is whether it signs for an account that does not exist.
 
 - [ ] Set Varial to Testnet and connect on the Send page. Send 1 USDC to an empty address.
 - [ ] Connect a Varial account that is not funded, and claim a payment sent to it.
 - [ ] From the account that just claimed and has 0 XLM, send 1 USDC on. It must still have 0 XLM.
 - [ ] Connect a different account. The page must say "This payment is for a different address".
 
-If Varial does not work for you, use the demo wallets.
+## Known limits
 
-## Limits
-
-- **Sending on without XLM works only to addresses that can already receive USDC.** It also depends on our sponsor. Without it, the recipient needs XLM for the fee.
-- **Recipients can send on only from their claim link.** The home page has no way back to that form, so they should keep the link. If they lose it, the USDC is still in their own account, but they need XLM or another app to move it.
-- The recipient can still claim after 7 days, until the sender takes the money back. Whoever is first gets it.
-- Only USDC on testnet, issued by Circle. Demo senders buy it with test XLM on Stellar's testnet exchange.
-- Demo keys are stored in your browser. If you clear its data, unclaimed demo payments can only be taken back, and only if the sender key is still there.
-- **Two IP addresses can block everyone else for about two minutes.** Together they can reserve all ten helper accounts without signing anything. No money is at risk, but this must be fixed before a public launch.
-- Limits are kept in memory, so run one server process. Put a trusted proxy in front of a public server, because the IP limit depends on `x-forwarded-for`.
-- `npm audit` reports issues in packages used by Stellar's own SDKs (`axios` and `semver`). They have to be fixed there.
-
-Ideas for later are in [BACKLOG.md](BACKLOG.md).
+| Limit | What it means for you |
+| --- | --- |
+| Testnet only | The network is fixed in the code. Real money needs an audit and stronger sponsor limits first |
+| No online demo yet | You have to run it yourself |
+| Varial's extension does not work in normal phone browsers | The page says so and offers the link to copy. The demo wallets do work on a phone |
+| Sending on with 0 XLM works only to addresses that can already receive USDC | It also depends on our sponsor. Without it, the recipient needs XLM for the fee |
+| The recipient can still claim after 7 days, until the sender takes the money back | Whoever is first gets it |
+| Limits are kept in memory | Run one server process, behind a trusted proxy, because the IP limit depends on `x-forwarded-for` |
+| There is no daily limit on the sponsor's XLM | Many IP addresses together could use it up. New claims then stop, but the USDC stays safe |
+| Demo keys live in your browser | If you clear its data, unclaimed demo payments can only be taken back, and only if the sender key is still there |
+| `npm audit` reports issues in packages used by Stellar's own SDKs | They have to be fixed there |
 
 ## Similar projects
 
-[Lumenia](https://github.com/getlumenia/lumenia) is the closest, and it is further along than Sampai. If your recipient has no wallet at all, use Lumenia.
+**If your recipient has no wallet at all, use Lumenia. If you need many assets or an npm package today, use Authline.**
 
-| | Lumenia | Sampai |
-| --- | --- | --- |
-| Stage | Limited pilot on mainnet | Pilot on testnet |
-| Recipient | Has no wallet. A new account is created for them | Already has a `G...` address and holds the key |
-| Where the money waits | A smart contract, for payments by link | Stellar's built-in claimable balance, no smart contract |
-| Sending on without XLM | Yes | Yes, to addresses that are ready |
-| Form | A finished app for end users | Small logic that picks the route, with an example app |
+| | [Lumenia](https://github.com/getlumenia/lumenia) | [Authline](https://github.com/theahaco/authline) | Sampai |
+| --- | --- | --- | --- |
+| What it is | A finished app for end users | A developer kit on [npm](https://www.npmjs.com/package/@theahaco/authline) | Code to copy, with an example app |
+| Stage | Limited pilot on mainnet | Version 0.9.0 | Pilot on testnet |
+| Recipient | Has no wallet | Has a `G...` address | Has a `G...` address |
+| Account doesn't exist yet | A new one is created for them | Created by a separate function, not by the claim | Created in the same transaction as the claim |
+| Where the money waits | A smart contract, for payments by link | Claimable balance | Claimable balance |
+| Assets | USDC | Many, also ones that need the issuer's approval | USDC |
+| Sending on without XLM | Yes | We did not find it | Yes, to addresses that are ready |
 
-What Lumenia does better: real money, no wallet needed, group payouts, a browser extension, and stronger spending limits for its sponsor.
+**What they do better.** Lumenia has real money, group payouts, a browser extension, daily limits for its sponsor, and unclaimed money that returns by itself. Authline also finds waiting payments by address, opens a trustline and claims with one signature, and supports requests to other wallets (SEP-7).
 
 | Other project | What it does | Difference |
 | --- | --- | --- |
@@ -204,7 +240,17 @@ What Lumenia does better: real money, no wallet needed, group payouts, a browser
 | [Trustliner](https://github.com/cedricmagne/trustliner) | At foundation stage | Sampai can be run today |
 | [Pocketlet](https://github.com/Valorthon/Pocketlet) | Claim links through an escrow contract. Its README lists them as unverified, with no refund screen | Sampai has a refund screen and testnet proof |
 
-This is based on their READMEs, read on 27 and 28 December 2026. We did not run their apps.
+This is based on their public documentation and code, read between 27 December 2026 and 1 January 2027. We did not run their apps.
+
+## Roadmap
+
+**First we find out if anyone wants this. Then we build more.**
+
+1. Try the real Varial extension, and put a demo online.
+2. Ask 10 developers of Stellar payment apps to try it. If fewer than 2 want to install it, we stop.
+3. Then: more wallets, an npm package, and shared limits that are safe for real money.
+
+Details are in [BACKLOG.md](BACKLOG.md).
 
 ## License
 
